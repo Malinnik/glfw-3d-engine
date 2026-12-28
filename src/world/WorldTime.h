@@ -2,6 +2,9 @@
 #include "lighting/Light.h"
 #include <glm/glm.hpp>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 
 struct Daylight {
     float brightness;
@@ -13,6 +16,27 @@ struct WorldTime {
     bool frozen = false;
     void update(float dt, const WorldLightingSettings& settings) {
         if (!frozen) timeOfDay = std::fmod(timeOfDay + dt/settings.dayDuration,1.);
+    }
+    void load(const std::filesystem::path& root, WorldLightingSettings& settings) {
+        std::ifstream in(root/"lighting.txt");
+        int version;
+        double phase;
+        WorldLightingSettings s;
+        if (in >> version >> phase >> s.sunlightHeight >> s.spaceHeight >>
+            s.darknessStart >> s.darknessHeight >> s.dayDuration >> s.nightBrightness) {
+            if (version==1 && phase>=0 && phase<1 && s.valid()) {
+                timeOfDay = phase;
+                settings = s;
+            }
+        }
+    }
+    bool save(const std::filesystem::path& root, const WorldLightingSettings& s) const {
+        std::ofstream out(root/"lighting.txt");
+        out << std::setprecision(17) << 1 << ' ' << timeOfDay << ' '
+            << s.sunlightHeight << ' ' << s.spaceHeight << ' ' << s.darknessStart << ' '
+            << s.darknessHeight << ' ' << s.dayDuration << ' ' << s.nightBrightness << '\n';
+        out.close();
+        return bool(out);
     }
     Daylight sample(const WorldLightingSettings& s, float altitude) const {
         struct Key { float hour; Daylight color; };

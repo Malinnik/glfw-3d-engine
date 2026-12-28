@@ -12,6 +12,8 @@ World::World()
 {
     blocks::initializeBlocks();
     Atlas::build();
+    clock.load(worldFiles.root(),settings);
+    lights.loadCache();
 
     shader = new Shader("./assets/shaders/block.vert", "./assets/shaders/block.frag");
     texture = Atlas::textureAtlas;
@@ -182,6 +184,9 @@ void World::save(){
         worldFiles.put((const char*)chunk->blocksIds, chunk->x, chunk->y, chunk->z);
 	}
     worldFiles.write();
+    lights.saveCache();
+    if (!clock.save(worldFiles.root(),settings))
+        LOG_F(ERROR,"Cannot save world lighting settings");
 }
 
 

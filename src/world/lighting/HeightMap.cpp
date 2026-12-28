@@ -28,14 +28,36 @@ int Column::incoming(int i, int y, int source) const {
             if (lo <= ground[i]) return 0;
             level -= 2 * std::clamp(64-lo,0,std::abs(end-source));
             source = end;
+        } else if (std::abs(end-source) == 16) {
+            level -= it->second.absorption[i];
+            source = end;
         } else {
             while (source != end && level > 0) {
-                level -= it->second[(source & 15)*256+i].absorption;
+                level -= it->second.cells[(source & 15)*256+i].absorption;
                 source += step;
             }
         }
     }
     return std::max(0,level);
+}
+
+// Derived data only. A missing or stale entry is rebuilt from block ids.
+void HeightMap::loadCache() {
+    std::ifstream in(files->root()/"columns.v1",std::ios::binary);
+    std::array<int,3> key;
+    Summary summary{};
+    while (in.read(reinterpret_cast<char*>(key.data()),sizeof(key)) &&
+           in.read(reinterpret_cast<char*>(&summary),sizeof(summary)))
+        cache.emplace(key,summary);
+}
+
+void HeightMap::saveCache() {
+    std::lock_guard lock(mutex);
+    std::ofstream out(files->root()/"columns.v1",std::ios::binary);
+    for (auto& [key,summary] : cache) {
+        out.write(reinterpret_cast<const char*>(key.data()),sizeof(key));
+        out.write(reinterpret_cast<const char*>(&summary),sizeof(summary));
+    }
 }
 
 void HeightMap::invalidate(int x, int z) {
@@ -68,8 +90,22 @@ std::shared_ptr<const Column> HeightMap::snapshot(int x, int z, int cy,
     for (int y=first; files && y<=last; ++y) {
         if (!files->getChunk(x,y,z,reinterpret_cast<char*>(ids))) continue;
         auto& segment = col->overrides[y];
-        for (int i=0; i<4096; ++i)
-            if (auto block = blocks::get(ids[i])) segment[i] = block->lighting;
+        uint64_t signature = 14695981039346656037ull;
+        for (int i=0; i<4096; ++i) {
+            if (auto block = blocks::get(ids[i])) segment.cells[i] = block->lighting;
+            signature = (signature ^ segment.cells[i].absorption) * 1099511628211ull;
+        }
+        std::lock_guard lock(mutex);
+        auto& summary = cache[{x,y,z}];
+        if (summary.signature != signature) {
+            summary.signature = signature;
+            summary.loss.fill(0);
+            for (int i=0; i<4096; ++i) {
+                auto& loss = summary.loss[i%256];
+                loss = uint8_t(std::min(15,loss+segment.cells[i].absorption));
+            }
+        }
+        segment.absorption = summary.loss;
     }
     std::lock_guard lock(mutex);
     if (epoch == version) {

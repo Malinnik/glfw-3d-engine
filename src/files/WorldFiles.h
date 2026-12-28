@@ -44,6 +44,7 @@ class WorldFiles {
 public:
     WorldFiles(std::string directory, size_t mainBufferCapacity);
     ~WorldFiles();
+    std::filesystem::path root() const { return directory; }
 
     /**
      * Сохранить чанк в памяти

@@ -66,7 +66,7 @@ std::unique_ptr<LightVolume> LightEngine::solve(int cx,int cy,int cz,
         const Column::Segment* layers[3]{};
         for (int j=0;j<3;++j) {
             auto it = col->overrides.find(cy+j-1);
-            if (it != col->overrides.end()) layers[j] = &it->second;
+            if (it != col->overrides.end()) layers[j] = &it->second.cells;
         }
         for (int i=0; i<256; ++i) {
             int pos = (17+dz*16+i/16)*side + 17+dx*16+i%16;
