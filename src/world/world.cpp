@@ -47,9 +47,10 @@ World::~World()
     delete texture;
 }
 
-void World::update(float delta)
+void World::update(float delta, bool controlPlayer)
 {
-    if (player)
+    clock.update(delta,settings);
+    if (player && controlPlayer)
         player->onUpdate(delta);
 
     chunks->update();
@@ -61,6 +62,8 @@ void World::draw()
     if (!camera) return;
     camera->updateFrustum();
 
+    auto day = clock.sample(settings,camera->position.y);
+    glClearColor(day.sky.x,day.sky.y,day.sky.z,1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     
@@ -69,6 +72,8 @@ void World::draw()
     chunks->loadVisible(&worldFiles);
 
     shader->use();
+    shader->uniformFloat("u_sunBrightness",day.brightness);
+    shader->uniformVec3("u_sunColor",day.sun);
     // ensure texture unit 0 active and sampler points to it
     glActiveTexture(GL_TEXTURE0);
     texture->bind();

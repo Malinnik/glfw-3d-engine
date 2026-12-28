@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include "WorldTime.h"
 #include "world/lighting/LightEngine.h"
 
 #include "graphics/shader.h"
@@ -28,10 +29,11 @@ class World{
     public:
         lighting::LightEngine lights{&worldFiles};
         WorldLightingSettings settings;
+        WorldTime clock;
         World();
         ~World();
 
-        void update(float delta);
+        void update(float delta, bool controlPlayer = true);
         void draw();
         void save();
         void reRenderChunks();

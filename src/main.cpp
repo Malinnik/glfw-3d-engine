@@ -48,8 +48,7 @@ int main(int argc, char *argv[]) {
     World* world = worldManager.getActiveWorld();
     if (world)
     {
-      if (!gui.blocksGameInput()) world->update(delta);
-      else world->getChunks()->update();
+      world->update(delta,!gui.blocksGameInput());
       world->draw();
     }
 
