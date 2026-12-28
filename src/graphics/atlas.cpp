@@ -15,6 +15,22 @@
 
 Texture* Atlas::textureAtlas = nullptr;
 
+// Pixel-art lantern with a metal rim, stepped diffuser and four rivets.
+static std::vector<unsigned char> lampTile(const std::string& name) {
+    std::vector<unsigned char> pixels(16*16*4,255);
+    int channel = name == "builtin/lamp_red" ? 0 : name == "builtin/lamp_green" ? 1 : 2;
+    for (int y=0; y<16; ++y) for (int x=0; x<16; ++x) {
+        int u = std::min(x,15-x), v = std::min(y,15-y);
+        int edge = std::min(u,v);
+        int radius = u+v;
+        int frame = u==1 && v==1 ? 182 : edge==0 ? 30 : y>7 ? 92 : 56;
+        int glow = radius>11 ? 235 : radius>8 ? 158 : 74;
+        for (int c=0; c<3; ++c)
+            pixels[4*(16*y+x)+c] = edge<2 || radius<6 ? frame : c==channel ? 255 : glow;
+    }
+    return pixels;
+}
+
 void Atlas::build()
 {
     textureAtlas = nullptr;
@@ -25,6 +41,10 @@ void Atlas::build()
 
     for (auto const& [id, textureName] : resources::REGISTRY)
     {
+        if (textureName.starts_with("builtin/lamp_")) {
+            tiles.push_back({id,lampTile(textureName)});
+            continue;
+        }
         int width, height;
         unsigned char* textureData = load_png_data(textureName.c_str(), &width, &height);
         if (!textureData) continue;

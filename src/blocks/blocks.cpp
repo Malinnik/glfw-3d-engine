@@ -57,6 +57,16 @@ namespace blocks
             )
         );
         WATER_BLOCK->lighting.absorption = 2;
+
+        // Append new ids so existing worlds keep their block mapping.
+        auto lamp = [](const std::string& name, uint16_t rgb) {
+            auto texture = resources::addTexture("builtin/" + name);
+            auto block = registerBlock(new Block(add(name), BlockTextures(texture)));
+            block->lighting.emission.value = rgb;
+        };
+        lamp("lamp_red",   0xf00);
+        lamp("lamp_green", 0x0f0);
+        lamp("lamp_blue",  0x00f);
     }
 
 }
