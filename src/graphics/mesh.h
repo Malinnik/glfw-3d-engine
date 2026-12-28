@@ -2,6 +2,7 @@
 #include <cstddef>
 
 class Mesh{
+    unsigned int vertexTexture = 0;
     unsigned int vao;
     unsigned int vbo;
 
@@ -10,6 +11,7 @@ class Mesh{
 
     public:
         Mesh(const float* buffer, size_t vertices, const int* attrs);
+        Mesh(const unsigned int* packed, size_t count);
         ~Mesh();
 
         void reload(const float* buffer, size_t vertices);

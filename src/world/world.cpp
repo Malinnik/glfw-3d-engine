@@ -13,7 +13,7 @@ World::World()
 
     shader = new Shader("./assets/shaders/block.vert", "./assets/shaders/block.frag");
     texture = Atlas::textureAtlas;
-    int playerY = WorldGenerator::getTerrainHeight(20, 20);
+    int playerY = WorldGenerator::getTerrainHeight(0, 0) + 1;
 
     player = std::make_unique<entity::player::Player>(Transform(0, playerY, 0));
     chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
@@ -58,6 +58,7 @@ void World::draw()
     glActiveTexture(GL_TEXTURE0);
     texture->bind();
     shader->uniformInt("u_texture0", 0);
+    shader->uniformInt("u_vertices", 1);
     shader->uniformMatrix("projview", camera->getProjection()*camera->getView());
     mat4 model(1.0f);
     // player->onRender();
@@ -89,7 +90,7 @@ void World::save(){
     LOG_F(INFO, "Saving world...");
     for (unsigned int i = 0; i < chunks->volume; i++){
 		Chunk* chunk = chunks->chunks[i];
-		if (chunk == nullptr)
+		if (!chunk || !chunk->edited)
 			continue;
         worldFiles.put((const char*)chunk->blocksIds, chunk->x, chunk->y, chunk->z);
 	}
@@ -98,35 +99,7 @@ void World::save(){
 
 
 void World::reRenderChunks(){
-    Chunk* closes[27];
-    for (size_t i = 0; i < chunks->volume; i++){
-        Chunk* chunk = chunks->chunks[i];
-        if (!chunk->modified)
-            continue;
-        chunk->modified = false;
-        if (chunks->meshes[i] != nullptr)
-            delete chunks->meshes[i];
-
-        for (int i = 0; i < 27; i++)
-            closes[i] = nullptr;
-        for (size_t j = 0; j < chunks->volume; j++){
-            Chunk* other = chunks->chunks[j];
-
-            int ox = other->x - chunk->x;
-            int oy = other->y - chunk->y;
-            int oz = other->z - chunk->z;
-
-            if (abs(ox) > 1 || abs(oy) > 1 || abs(oz) > 1)
-                continue;
-
-            ox += 1;
-            oy += 1;
-            oz += 1;
-            closes[(oy * 3 + oz) * 3 + ox] = other;
-        }
-        Mesh* mesh = blockRenderer.render(chunk, (const Chunk**)closes);
-        chunks->meshes[i] = mesh;
-    }
+    chunks->_buildMeshes(&blockRenderer);
 }
 
 void World::shutdownGenerator()

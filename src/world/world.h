@@ -20,7 +20,7 @@ class World{
     Shader* shader;
     Texture* texture;
 
-    BlockRenderer blockRenderer = BlockRenderer(size_t(1024*1024*8));
+    BlockRenderer blockRenderer;
     WorldFiles worldFiles = WorldFiles("./world/overworld/", size_t(24*1024*1024));
 
 

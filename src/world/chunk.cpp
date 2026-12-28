@@ -20,14 +20,7 @@ Chunk::~Chunk()
 
 bool Chunk::isEmpty()
 {
-    int id = -1;
-	for (int i = 0; i < CHUNK_BLOCKS; i++){
-		if (blocksIds[i] != id){
-			if (id != -1)
-				return false;
-			else
-				id = blocksIds[i];
-		}
-	}
-	return true;
+    for (auto id : blocksIds)
+        if (id != 0) return false;
+    return true;
 }

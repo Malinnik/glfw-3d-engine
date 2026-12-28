@@ -66,13 +66,13 @@ static void int2Bytes(int value, char* dest, unsigned int offset) {
 
 WorldFiles::WorldFiles(std::string directory, size_t mainBufferCapacity)
     : directory(directory) {
-    mainBuffer = new char[mainBufferCapacity];
+    mainBuffer.reserve(mainBufferCapacity);
     LOG_F(INFO, "WorldFiles initialized: directory='%s', buffer=%zu MB",
           directory.c_str(), mainBufferCapacity / (1024 * 1024));
 }
 
 WorldFiles::~WorldFiles() {
-    delete[] mainBuffer;
+
 
     for (auto& pair : regions) {
         char** region = pair.second;
@@ -121,6 +121,7 @@ std::string WorldFiles::getRegionFile(int x, int y, int z) {
 // ===== Основные методы =====
 
 void WorldFiles::put(const char* chunkData, int x, int y, int z) {
+    std::lock_guard<std::mutex> lock(m_fileMutex);
     assert(chunkData != nullptr);
 
     int regX, regY, regZ;
@@ -153,6 +154,7 @@ void WorldFiles::put(const char* chunkData, int x, int y, int z) {
 }
 
 bool WorldFiles::getChunk(int x, int y, int z, char* out) {
+    std::lock_guard<std::mutex> lock(m_fileMutex);
     assert(out != nullptr);
 
     int regX, regY, regZ;
@@ -195,14 +197,10 @@ bool WorldFiles::readChunk(int x, int y, int z, char* out) {
     // Получаем открытый файл региона (или открываем новый)
     std::ifstream* stream = nullptr;
     {
-        std::lock_guard<std::mutex> lock(m_fileMutex);
         auto it = m_openFiles.find(regionKey);
         if (it == m_openFiles.end()) {
             std::string filename = getRegionFile(regX, regY, regZ);
             auto newStream = std::make_unique<std::ifstream>(filename, std::ios::binary);
-            if (!newStream->is_open()) {
-                return false;
-            }
             auto [iter, _] = m_openFiles.emplace(regionKey, std::move(*newStream));
             stream = &iter->second;
         } else {
@@ -211,6 +209,8 @@ bool WorldFiles::readChunk(int x, int y, int z, char* out) {
     }
 
     std::ifstream& input = *stream;
+    if (!input.is_open()) return false;
+    input.clear();
 
     // Читаем offset из таблицы смещений
     uint32_t offset;
@@ -228,13 +228,14 @@ bool WorldFiles::readChunk(int x, int y, int z, char* out) {
     if (input.fail()) return false;
 
     compressedSize = bytes2Int(reinterpret_cast<const unsigned char*>(&compressedSize), 0);
-    if (compressedSize == 0) return false;
+    if (!compressedSize || compressedSize > 2 * CHUNK_DATA_SIZE || compressedSize % 2) return false;
+    char compressed[2 * CHUNK_DATA_SIZE];
 
-    input.read(mainBuffer, compressedSize);
+    input.read(compressed, compressedSize);
     if (input.fail()) return false;
 
     // Распаковываем
-    decompressRLE(mainBuffer, compressedSize, out, CHUNK_DATA_SIZE);
+    decompressRLE(compressed, compressedSize, out, CHUNK_DATA_SIZE);
 
     // Сохраняем чанк в памяти, чтобы следующий запрос не обращался к диску
     char** region = regions[regionKey];
@@ -251,9 +252,9 @@ bool WorldFiles::readChunk(int x, int y, int z, char* out) {
 }
 
 void WorldFiles::write() {
+    std::lock_guard<std::mutex> lock(m_fileMutex);
     // Закрываем все открытые на чтение файлы, чтобы их можно было перезаписать
     {
-        std::lock_guard<std::mutex> lock(m_fileMutex);
         m_openFiles.clear();
     }
     try {
@@ -274,6 +275,7 @@ void WorldFiles::write() {
         unsigned int size = writeRegion(mainBuffer, coords.x, coords.y, coords.z, pair.second);
 
         std::string filename = getRegionFile(coords.x, coords.y, coords.z);
+        m_openFiles.erase(coords);
         std::ofstream output(filename, std::ios::binary);
 
         if (!output.is_open()) {
@@ -282,7 +284,7 @@ void WorldFiles::write() {
             continue;
         }
 
-        output.write(mainBuffer, size);
+        output.write(mainBuffer.data(), size);
 
         if (output.fail()) {
             LOG_F(WARNING, "Error writing file: %s", filename.c_str());
@@ -297,20 +299,20 @@ void WorldFiles::write() {
     LOG_F(INFO, "Regions saved: %d success, %d failed", successCount, failCount);
 }
 
-unsigned int WorldFiles::writeRegion(char* out, int x, int y, int z, char** region) {
+unsigned int WorldFiles::writeRegion(std::vector<char>& buffer, int x, int y, int z, char** region) {
     unsigned int offset = REGION_VOL * 4;
 
-    // Инициализировать таблицу смещений нулями
-    for (unsigned int i = 0; i < offset; i++)
-        out[i] = 0;
-
+    buffer.assign(offset, 0);
+    char* out = buffer.data();
+    const bool onDisk = std::filesystem::exists(getRegionFile(x, y, z));
+    char scratch[CHUNK_DATA_SIZE];
     char* compressed = new char[CHUNK_DATA_SIZE * 2];
 
     for (int i = 0; i < REGION_VOL; i++) {
         char* chunk = region[i];
 
         // Если чанк не загружен в памяти, попытаться прочитать с диска
-        if (chunk == nullptr) {
+        if (!chunk && onDisk) {
             int locX = i % REGION_SIZE;
             int locY = i / (REGION_SIZE * REGION_SIZE);
             int locZ = (i / REGION_SIZE) % REGION_SIZE;
@@ -319,13 +321,8 @@ unsigned int WorldFiles::writeRegion(char* out, int x, int y, int z, char** regi
             int chunkY = locY + (y << REGION_SIZE_BIT);
             int chunkZ = locZ + (z << REGION_SIZE_BIT);
 
-            chunk = new char[CHUNK_DATA_SIZE];
-            if (readChunk(chunkX, chunkY, chunkZ, chunk)) {
-                region[i] = chunk;
-            } else {
-                delete[] chunk;
-                chunk = nullptr;
-            }
+            if (readChunk(chunkX, chunkY, chunkZ, scratch))
+                chunk = region[i];
         }
 
         // Записать чанк или выставить нулевое смещение
@@ -335,6 +332,8 @@ unsigned int WorldFiles::writeRegion(char* out, int x, int y, int z, char** regi
             int2Bytes(offset, out, i * 4);
 
             unsigned int compressedSize = compressRLE(chunk, CHUNK_DATA_SIZE, compressed);
+            buffer.resize(offset + 4 + compressedSize);
+            out = buffer.data();
             int2Bytes(compressedSize, out, offset);
             offset += 4;
 

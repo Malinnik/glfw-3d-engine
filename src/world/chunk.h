@@ -14,6 +14,8 @@ class Chunk{
         int x, y, z;
         unsigned int blocksIds[CHUNK_BLOCKS];
         bool modified = true;
+        bool ready = false;
+        bool edited = false;
         Chunk(int x, int y, int z);
         ~Chunk();
 

@@ -1,4 +1,5 @@
 #include "block.h"
+#include <vector>
 #include "loguru.hpp"
 #include "fmt/format.h"
 
@@ -32,16 +33,19 @@ namespace blocks
         return size;
     }
 
+    static std::vector<Block*> byId;
+
     Block* get(unsigned int id)
     {
-        std::string blockName = REGISTRY[id];
-        return NAME_TO_BLOCK[blockName];
+        return id < byId.size() ? byId[id] : nullptr;
     }
 
     Block* registerBlock(Block* block)
     {
         std::string blockName = REGISTRY[block->id];
         
+        if (byId.size() <= block->id) byId.resize(block->id + 1);
+        byId[block->id] = block;
         NAME_TO_ID.insert({blockName, block->id});
         NAME_TO_BLOCK.insert({blockName, block});
         

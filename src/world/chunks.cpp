@@ -26,9 +26,8 @@ Chunks::~Chunks()
 	{
         delete chunks[i];  
 		delete meshes[i];
-		delete meshesSecond[i];
-
 	}
+    delete[] chunksSecond;
     delete[] chunks;
 	delete[] meshes;
 	delete[] meshesSecond;
@@ -42,9 +41,9 @@ blocks::Block* Chunks::get(int x, int y, int z)
 	int cx = x / CHUNK_W;
 	int cy = y / CHUNK_H;
 	int cz = z / CHUNK_D;
-	if (x < 0) cx--;
-	if (y < 0) cy--;
-	if (z < 0) cz--;
+	if (x < 0 && x % CHUNK_W) cx--;
+	if (y < 0 && y % CHUNK_H) cy--;
+	if (z < 0 && z % CHUNK_D) cz--;
 	if (cx < 0 || cy < 0 || cz < 0 || cx >= w || cy >= h || cz >= d)
 		return nullptr;
 	Chunk* chunk = chunks[(cy * d + cz) * w + cx];
@@ -82,9 +81,9 @@ Chunk* Chunks::getChunkByBlock(int x, int y, int z)
 	int cx = x / CHUNK_W;
 	int cy = y / CHUNK_H;
 	int cz = z / CHUNK_D;
-	if (x < 0) cx--;
-	if (y < 0) cy--;
-	if (z < 0) cz--;
+	if (x < 0 && x % CHUNK_W) cx--;
+	if (y < 0 && y % CHUNK_H) cy--;
+	if (z < 0 && z % CHUNK_D) cz--;
 	if (cx < 0 || cy < 0 || cz < 0 || cx >= w || cy >= h || cz >= d)
 		return nullptr;
 	return chunks[(cy * d + cz) * w + cx];
@@ -97,14 +96,15 @@ void Chunks::set(int x, int y, int z, int id){
 	int cx = x / CHUNK_W;
 	int cy = y / CHUNK_H;
 	int cz = z / CHUNK_D;
-	if (x < 0) cx--;
-	if (y < 0) cy--;
-	if (z < 0) cz--;
+	if (x < 0 && x % CHUNK_W) cx--;
+	if (y < 0 && y % CHUNK_H) cy--;
+	if (z < 0 && z % CHUNK_D) cz--;
 	if (cx < 0 || cy < 0 || cz < 0 || cx >= w || cy >= h || cz >= d)
 		return;
 	Chunk* chunk = chunks[(cy * d + cz) * w + cx];
-	if (chunk == nullptr)
+	if (!chunk || !chunk->ready)
 		return;
+	chunk->edited = true;
 	int lx = x - cx * CHUNK_W;
 	int ly = y - cy * CHUNK_H;
 	int lz = z - cz * CHUNK_D;
@@ -216,9 +216,9 @@ void Chunks::setCenter(int x, int y, int z)
 	cx -= ox;
 	cy -= oy;
 	cz -= oz;
-	if (x < 0) cx--;
-	if (y < 0) cy--;
-	if (z < 0) cz--;
+	if (x < 0 && x % CHUNK_W) cx--;
+	if (y < 0 && y % CHUNK_H) cy--;
+	if (z < 0 && z % CHUNK_D) cz--;
 	// Use same center calculation as loadVisible/buildMeshes
 	cx -= (int)((w - 1) * 0.5f);
 	cy -= (int)((h - 1) * 0.5f);
@@ -246,7 +246,7 @@ void Chunks::translate(int dx, int dy, int dz)
 					continue;
 				Mesh* mesh = meshes[(y * d + z) * w + x];
 				if (nx < 0 || ny < 0 || nz < 0 || nx >= w || ny >= h || nz >= d){
-					if (worldFiles) {
+					if (worldFiles && chunk->edited) {
 						worldFiles->put((const char*)chunk->blocksIds, chunk->x, chunk->y, chunk->z);
 					}
 					delete chunk;
@@ -298,11 +298,9 @@ bool Chunks::loadVisible(WorldFiles *worldFiles)
         return false;
 
     // 2. Сортируем по возрастанию расстояния (ближайшие первыми)
-    std::sort(emptySlots.begin(), emptySlots.end(),
-              [](const auto& a, const auto& b) { return a.first < b.first; });
-
-    // 3. Загружаем до MAX_LOADS_PER_FRAME чанков
-    const int MAX_LOADS_PER_FRAME = 3;
+    constexpr int MAX_LOADS_PER_FRAME = 32;
+    std::partial_sort(emptySlots.begin(), emptySlots.begin() +
+                      std::min<size_t>(MAX_LOADS_PER_FRAME, emptySlots.size()), emptySlots.end());
     int loaded = 0;
     for (const auto& [dist, idx] : emptySlots) {
         if (loaded >= MAX_LOADS_PER_FRAME)
@@ -336,65 +334,34 @@ bool Chunks::loadVisible(WorldFiles *worldFiles)
 }
 
 bool Chunks::_buildMeshes(BlockRenderer* renderer) {
-	bool builtAny = false;
+    int built = 0;
+    for (size_t i = 0; i < volume; ++i) {
+        Chunk* chunk = chunks[i];
+        if (!chunk || !chunk->ready || !chunk->modified) continue;
+        chunk->modified = false;
+        delete meshes[i];
+        meshes[i] = nullptr;
+        if (chunk->isEmpty()) continue;
 
-	for (unsigned int y = 0; y < h; y++){
-		for (unsigned int z = 0; z < d; z++){
-			for (unsigned int x = 0; x < w; x++){
-				int index = (y * d + z) * w + x;
-				Chunk* chunk = chunks[index];
-				if (chunk == nullptr)
-					continue;
-
-				Mesh* mesh = meshes[index];
-				if (mesh != nullptr && !chunk->modified)
-					continue;
-
-				Chunk* closes[27];
-
-				if (mesh == nullptr || chunk->modified){
-					if (mesh != nullptr)
-						delete mesh;
-					if (chunk->isEmpty()){
-						meshes[index] = nullptr;
-						chunk->modified = false;
-						continue;
-					}
-					chunk->modified = false;
-					for (int i = 0; i < 27; i++)
-						closes[i] = nullptr;
-					for (size_t j = 0; j < volume; j++){
-						Chunk* other = chunks[j];
-						if (other == nullptr)
-							continue;
-
-						int ox = other->x - chunk->x;
-						int oy = other->y - chunk->y;
-						int oz = other->z - chunk->z;
-
-						if (abs(ox) > 1 || abs(oy) > 1 || abs(oz) > 1)
-							continue;
-
-						ox += 1;
-						oy += 1;
-						oz += 1;
-						closes[(oy * 3 + oz) * 3 + ox] = other;
-					}
-					mesh = renderer->render(chunk, (const Chunk**)closes);
-					meshes[index] = mesh;
-					builtAny = true;
-				}
-			}
-		}
-	}
-	return builtAny;
+        const Chunk* neighbors[27];
+        int n = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx)
+                    neighbors[n++] = getChunk(chunk->x + dx, chunk->y + dy, chunk->z + dz);
+        meshes[i] = renderer->render(chunk, neighbors);
+        ++built;
+    }
+    return built != 0;
 }
 
 void Chunks::update()
 {
 	if (!generator) return;
 
-    std::vector<ChunkResult> results;
+    auto& results = pendingChunks;
+    results.clear();
+    results.reserve(32);
     generator->fetchReadyChunks(results);  // забираем всё накопившееся
 
     for (auto& result : results) {
@@ -404,12 +371,14 @@ void Chunks::update()
 
         // Ищем индекс чанка по мировым координатам
         int idx = getChunkIndex(x, y, z);   // метод, который переводит мировые координаты чанка в индекс массива
-        if (idx == -1 || chunks[idx] == nullptr)
+        if (idx == -1 || !chunks[idx] || chunks[idx]->ready)
             continue;   // чанк мог быть уже выгружен (например, при перемещении мира)
 
         // Копируем сгенерированные блоки в наш чанк-заглушку
         memcpy(chunks[idx]->blocksIds, result.blocks, sizeof(result.blocks));
+        chunks[idx]->ready = true;
         chunks[idx]->modified = true;
+        if (chunks[idx]->isEmpty()) continue;
 
         // Теперь помечаем соседние чанки (если они существуют), чтобы обновились стыки
         if (Chunk* adj = getChunk(x-1, y, z)) adj->modified = true;

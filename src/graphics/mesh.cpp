@@ -15,8 +15,24 @@ Mesh::Mesh(const float *buffer, size_t vertices, const int *attrs) : vertices(ve
     renderer::opengl::Mesh::create(buffer, vertices, attrs, vao, vbo, vertexSize);
 }
 
+// Four packed vertices per texel keep even worst-case chunks below the
+// OpenGL 3.3 minimum texture-buffer limit of 65536 texels.
+Mesh::Mesh(const unsigned int* packed, size_t count) : vertices(count), vertexSize(1)
+{
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindBuffer(GL_TEXTURE_BUFFER, vbo);
+    glBufferData(GL_TEXTURE_BUFFER, ((count + 3) / 4) * 16, packed, GL_STATIC_DRAW);
+    glGenTextures(1, &vertexTexture);
+    glBindTexture(GL_TEXTURE_BUFFER, vertexTexture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, vbo);
+    glBindTexture(GL_TEXTURE_BUFFER, 0);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+}
+
 Mesh::~Mesh()
 {
+    if (vertexTexture) glDeleteTextures(1, &vertexTexture);
     renderer::opengl::Mesh::del(vao, vbo);
 }
 
@@ -28,5 +44,10 @@ void Mesh::reload(const float *buffer, size_t vertices)
 
 void Mesh::draw(unsigned int primitive)
 {
+    if (vertexTexture) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_BUFFER, vertexTexture);
+        glActiveTexture(GL_TEXTURE0);
+    }
     renderer::opengl::Mesh::draw(primitive, vao, vertices);
 }

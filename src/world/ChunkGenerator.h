@@ -1,6 +1,7 @@
 #pragma once
 
 #include <thread>
+#include <vector>
 #include <mutex>
 #include <condition_variable>
 #include <queue>
@@ -33,7 +34,7 @@ class ChunkGenerator {
         void workerLoop();
         WorldFiles* m_worldFiles = nullptr;
 
-        std::thread m_thread;
+        std::vector<std::thread> m_threads;
         std::queue<ChunkTask> m_taskQueue;
         std::queue<ChunkResult> m_resultQueue;
         std::mutex m_mutex;

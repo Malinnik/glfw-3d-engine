@@ -2,7 +2,7 @@
 
 #include "glm/glm.hpp"
 #include "glm/gtc/noise.hpp"
-#include <random>
+#include <algorithm>
 #include <iostream>
 
 #include "blocks/blocks.h"
@@ -21,7 +21,6 @@ float WorldGenerator::getTerrainHeight(int x, int z)
     float freq = baseFrequency;
     float amp = amplitude;
 
-    int seed = WorldGenerator::randomSeed();
 
     for (int i = 0; i < octaves; i++)
     {
@@ -108,16 +107,27 @@ void WorldGenerator::generate(unsigned int* blockIds, int cx, int cy, int cz)
 {
     // Pre-compute heights for all X,Z columns to avoid redundant calls
     // getTerrainHeight is expensive (6 octaves of perlin noise)
-    float heightCache[CHUNK_W * CHUNK_D];
-
-    for (int z = 0; z < CHUNK_D; z++)
-    {
-        for (int x = 0; x < CHUNK_W; x++)
-        {
-            int real_x = x + cx * CHUNK_W;
-            int real_z = z + cz * CHUNK_D;
-            heightCache[z * CHUNK_W + x] = WorldGenerator::getTerrainHeight(real_x, real_z);
-        }
+    // Six normalized octaves plus the base offset fit safely within these bounds.
+    if (cy * CHUNK_H >= 128 || (cy + 1) * CHUNK_H <= 16) {
+        std::fill_n(blockIds, CHUNK_BLOCKS, cy > 0 ? blocks::AIR_BLOCK->id : blocks::COBBLESTONE_BLOCK->id);
+        return;
+    }
+    // Vertical chunks share the same terrain. Keep a bounded cache per worker
+    // to avoid locking while evaluating the six Perlin octaves.
+    struct HeightMap {
+        bool valid = false;
+        int x, z;
+        float values[CHUNK_W * CHUNK_D];
+    };
+    static thread_local HeightMap maps[256];
+    auto& map = maps[(unsigned(cx) * 73u + unsigned(cz) * 151u) % 256];
+    if (!map.valid || map.x != cx || map.z != cz) {
+        map.valid = true;
+        map.x = cx;
+        map.z = cz;
+        for (int z = 0; z < CHUNK_D; ++z)
+            for (int x = 0; x < CHUNK_W; ++x)
+                map.values[z * CHUNK_W + x] = getTerrainHeight(x + cx * CHUNK_W, z + cz * CHUNK_D);
     }
 
     // Now generate blocks using cached heights
@@ -125,9 +135,7 @@ void WorldGenerator::generate(unsigned int* blockIds, int cx, int cy, int cz)
     {
         for (int x = 0; x < CHUNK_W; x++)
         {
-            int real_x = x + cx * CHUNK_W;
-            int real_z = z + cz * CHUNK_D;
-            float height = heightCache[z * CHUNK_W + x];
+            float height = map.values[z * CHUNK_W + x];
 
             for (int y = 0; y < CHUNK_H; y++)
             {
@@ -193,13 +201,4 @@ void WorldGenerator::generate_v2(unsigned int* blockIds, int cx, int cy, int cz)
 			}
 		}
 	}
-}
-
-int WorldGenerator::randomSeed()
-{
-    std::random_device dev;
-    std::mt19937 rng(dev());
-    std::uniform_int_distribution<std::mt19937::result_type> dist6(1, 483647); // distribution in range [1, 6]
-
-    return dist6(rng);
 }

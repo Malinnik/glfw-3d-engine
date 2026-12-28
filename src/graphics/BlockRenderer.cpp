@@ -3,7 +3,7 @@
 #include "blocks/block.h"
 #include "blocks/blocks.h"
 
-#define VERTEX_SIZE (3 + 2 + 1)
+
 
 #define CDIV(X,A) (((X) < 0) ? ((X) / (A) - 1) : ((X) / (A)))
 #define LOCAL_NEG(X, SIZE) (((X) < 0) ? ((SIZE)+(X)) : (X))
@@ -11,43 +11,23 @@
 #define IS_CHUNK(X,Y,Z) (GET_CHUNK(X,Y,Z) != nullptr)
 #define GET_CHUNK(X,Y,Z) (chunks[((CDIV(Y, CHUNK_H)+1) * 3 + CDIV(Z, CHUNK_D) + 1) * 3 + CDIV(X, CHUNK_W) + 1])
 
-#define BLOCK(X,Y,Z) (blocks::get(GET_CHUNK(X,Y,Z)->blocksIds[(LOCAL(Y, CHUNK_H) * CHUNK_D + LOCAL(Z, CHUNK_D)) * CHUNK_W + LOCAL(X, CHUNK_W)]))
+#define BLOCK_ID(X,Y,Z) (GET_CHUNK(X,Y,Z)->blocksIds[(LOCAL(Y, CHUNK_H) * CHUNK_D + LOCAL(Z, CHUNK_D)) * CHUNK_W + LOCAL(X, CHUNK_W)])
 
-
-#define IS_TRANSPARENT(block_id) \
-    ((block_id) == blocks::AIR_BLOCK->id || \
-     (block_id) == blocks::WATER_BLOCK->id)
-
-// Проверка, нужно ли рендерить грань
-#define SHOULD_RENDER_FACE(current_block, neighbor_block) \
-    ((neighbor_block)->id == blocks::AIR_BLOCK->id || \
-     ((neighbor_block)->id == blocks::WATER_BLOCK->id && \
-      (current_block)->id != blocks::WATER_BLOCK->id))
-
-// Финальный макрос
-#define IS_BLOCKED(X,Y,Z) \
-    (!IS_CHUNK(X, Y, Z) ? \
-        (block->id != blocks::WATER_BLOCK->id) \
-    : \
-        !SHOULD_RENDER_FACE(block, BLOCK(X, Y, Z)))
-
-#define VERTEX(INDEX, X,Y,Z, U,V, L) buffer[INDEX+0] = (X);\
-								  buffer[INDEX+1] = (Y);\
-								  buffer[INDEX+2] = (Z);\
-								  buffer[INDEX+3] = (U);\
-								  buffer[INDEX+4] = (V);\
-								  buffer[INDEX+5] = (L);\
-								  INDEX += VERTEX_SIZE;
-
-int chunk_attrs[] = {3,2,1, 0};
-
-BlockRenderer::BlockRenderer(size_t capacity) : capacity(capacity) {
-	buffer = new float[capacity * VERTEX_SIZE * 6];
+static bool occludes(unsigned current, unsigned neighbor) {
+    return neighbor != 0 && (neighbor != blocks::WATER_BLOCK->id || current == neighbor);
 }
 
-BlockRenderer::~BlockRenderer(){
-	delete[] buffer;
+#define IS_BLOCKED(X,Y,Z) (IS_CHUNK(X,Y,Z) && occludes(id, BLOCK_ID(X,Y,Z)))
+
+// Integer corners and atlas grid intersections are both in [0,16].
+// The remaining seven bits store face lighting including ambient occlusion.
+static unsigned packVertex(float x, float y, float z, float u, float v, float light) {
+    return unsigned(x + 0.5f) | (unsigned(y + 0.5f) << 5) | (unsigned(z + 0.5f) << 10)
+         | (unsigned(u * 16) << 15) | (unsigned(v * 16) << 20)
+         | (unsigned(light * 127 + 0.5f) << 25);
 }
+
+#define VERTEX(INDEX,X,Y,Z,U,V,L) buffer[INDEX++] = packVertex(X,Y,Z,U,V,L)
 
 std::tuple<float, float, float, float> BlockRenderer::calculateUV(resources::ResourceLocation *location)
 {
@@ -72,6 +52,7 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 				}
 
 				blocks::Block* block = blocks::get(id);
+                if (!block) continue;
 
 				float l;
 				float uvsize = 1.0f/16.0f;
@@ -233,5 +214,5 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 			}
 		}
 	}
-	return new Mesh(buffer, index / VERTEX_SIZE, chunk_attrs);
+	return index ? new Mesh(buffer.data(), index) : nullptr;
 }

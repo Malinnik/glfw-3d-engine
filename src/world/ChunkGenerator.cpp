@@ -6,7 +6,15 @@
 
 ChunkGenerator::ChunkGenerator(WorldFiles* worldFiles) : m_worldFiles(worldFiles)
 {
-    m_thread = std::thread(&ChunkGenerator::workerLoop, this);
+    unsigned count = std::thread::hardware_concurrency();
+    count = count > 4 ? 4 : (count > 1 ? count - 1 : 1);
+    try {
+        for (unsigned i = 0; i < count; ++i)
+            m_threads.emplace_back(&ChunkGenerator::workerLoop, this);
+    } catch (...) {
+        shutdown();
+        throw;
+    }
 }
 
 ChunkGenerator::~ChunkGenerator()
@@ -26,7 +34,7 @@ void ChunkGenerator::requestChunk(int x, int y, int z)
 void ChunkGenerator::fetchReadyChunks(std::vector<ChunkResult> &outResults)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    while (!m_resultQueue.empty()) {
+    while (!m_resultQueue.empty() && outResults.size() < 32) {
         outResults.push_back(std::move(m_resultQueue.front()));
         m_resultQueue.pop();
     }
@@ -34,10 +42,13 @@ void ChunkGenerator::fetchReadyChunks(std::vector<ChunkResult> &outResults)
 
 void ChunkGenerator::shutdown()
 {
-    m_running = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_running = false;
+    }
     m_condition.notify_all();
-    if (m_thread.joinable())
-        m_thread.join();
+    for (auto& worker : m_threads)
+        if (worker.joinable()) worker.join();
 }
 
 void ChunkGenerator::workerLoop()

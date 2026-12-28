@@ -1,9 +1,6 @@
 #version 330 core
 
-layout (location = 0) in vec3 v_position;
-layout (location = 1) in vec2 v_texCoord;
-layout (location = 2) in float v_light;
-
+uniform usamplerBuffer u_vertices;
 uniform mat4 model;
 uniform mat4 projview;
 out vec4 a_color;
@@ -11,7 +8,10 @@ out vec2 a_texCoord;
 
 void main()
 {
-    a_color = vec4(v_light, v_light, v_light, 1.0f);
-    a_texCoord = v_texCoord;
-    gl_Position = projview * model * vec4(v_position, 1.0);
+    uint data = texelFetch(u_vertices, gl_VertexID / 4)[gl_VertexID % 4];
+    vec3 position = vec3(data & 31u, (data >> 5) & 31u, (data >> 10) & 31u) - 0.5;
+    a_texCoord = vec2((data >> 15) & 31u, (data >> 20) & 31u) / 16.0;
+    float light = float(data >> 25) / 127.0;
+    a_color = vec4(vec3(light), 1.0);
+    gl_Position = projview * model * vec4(position, 1.0);
 }

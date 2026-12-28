@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <vector>
 
 /**
  * Структура для координат региона (3D)
@@ -68,7 +69,7 @@ private:
     std::unordered_map<RegionCoords, std::ifstream> m_openFiles;
     std::mutex m_fileMutex;   // для безопасного доступа к m_openFiles
     std::string directory;
-    char* mainBuffer;  // Буфер для компрессии/декомпрессии
+    std::vector<char> mainBuffer;  // Буфер для компрессии/декомпрессии
 
     // Размер региона в чанках (2^5 = 32)
     static constexpr int REGION_SIZE_BIT = 5;
@@ -91,7 +92,7 @@ private:
     /**
      * Записать регион на диск
      */
-    unsigned int writeRegion(char* out, int x, int y, int z, char** region);
+    unsigned int writeRegion(std::vector<char>& buffer, int x, int y, int z, char** region);
 
     /**
      * Преобразовать ключ в 3D координаты региона
