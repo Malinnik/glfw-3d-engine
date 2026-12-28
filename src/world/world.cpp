@@ -16,6 +16,13 @@ World::World()
     int playerY = WorldGenerator::getTerrainHeight(0, 0) + 1;
 
     player = std::make_unique<entity::player::Player>(Transform(0, playerY, 0));
+    int slot = 0;
+    for (const auto& [id, name] : blocks::REGISTRY) {
+        if (id == blocks::AIR_BLOCK->id) continue;
+        if (id == blocks::GRASS_BLOCK->id) player->selected = slot;
+        player->hotbar[slot++] = id;
+        if (slot == player->slotCount) break;
+    }
     chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
     chunkGenerator = std::make_unique<ChunkGenerator>(&worldFiles);
     chunks->setWorldFiles(&worldFiles);

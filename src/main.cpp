@@ -43,14 +43,17 @@ int main(int argc, char *argv[]) {
 
     window.render();
     
+    gui.new_frame();
+    gui.loop();
     World* world = worldManager.getActiveWorld();
     if (world)
     {
-      world->update(delta);
+      if (!gui.blocksGameInput()) world->update(delta);
+      else world->getChunks()->update();
       world->draw();
     }
 
-    gui.loop();
+    gui.render();
     window.swapBuffers();
     events.pullEvents();
   }

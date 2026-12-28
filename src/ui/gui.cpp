@@ -11,6 +11,9 @@
 #include <vector>
 #include "world/generation.h"
 #include "graphics/atlas.h"
+#include "world/WorldManager.h"
+#include "window/events.h"
+#include "engine/resources/resource.h"
 
 imgui::imgui(GLFWwindow *window) { this->window = window; init();}
 
@@ -45,9 +48,8 @@ void imgui::cleanup() {
 
 void imgui::loop()
 {
-  new_frame();
   main_bar();
-  render();
+  drawInventory();
 }
 
 float red = 0.1f;
@@ -73,7 +75,7 @@ void imgui::draw_frame() {
   ImGui::Text("Time: %f", ImGui::GetTime());
 
   if (ImGui::Button("Exit"))
-    exit(0);
+    glfwSetWindowShouldClose(window, GLFW_TRUE);
 
   ImGui::End();
 }
@@ -182,7 +184,7 @@ void imgui::main_bar() {
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
                        ImGui::GetContentRegionAvail().x - widthNeeded);
   if (ImGui::Button("Exit"))
-    exit(0);
+    glfwSetWindowShouldClose(window, GLFW_TRUE);
 
   ImGui::EndMainMenuBar();
 }
@@ -272,90 +274,134 @@ void imgui::ShowPerlinNoisePopup(const char* popupName = "Perlin Noise") {
     }
 }
 
-void imgui::DrawAtlasPopup(const char* popupName = "Texture Atlas") {
-    // ImGui::Begin("Texture Atlas Viewer", &showAtlasWindow, ImGuiWindowFlags_AlwaysAutoResize);
-     if (ImGui::BeginPopup(popupName)) {
-      if (Atlas::textureAtlas) {
-          // Показываем информацию об атласе
-          ImGui::Text("Atlas ID: %u", Atlas::textureAtlas->id);
-          ImGui::Text("Size: %d x %d", Atlas::textureAtlas->width, Atlas::textureAtlas->height);
-          ImGui::Separator();
-          
-          // Отображаем саму текстуру
-          // Конвертируем GLuint в ImTextureID (void*)
-          
-          // Размер для отображения (можно масштабировать)
-          static float scale = 1.0f;
-          ImGui::SliderFloat("Scale", &scale, 0.1f, 4.0f);
-          
-          float displayWidth = Atlas::textureAtlas->width * scale;
-          float displayHeight = Atlas::textureAtlas->height * scale;
+namespace {
+void tile(unsigned id, ImVec2 size) {
+    const float u = (id % 16) / 16.f;
+    const float v = (id / 16) / 16.f;
+    // The PNG loader reverses rows within each tile.
+    ImGui::Image((ImTextureID)(intptr_t)Atlas::textureAtlas->id, size,
+                 {u, v + 1.f/16}, {u + 1.f/16, v});
+}
 
+bool slotButton(unsigned id, int number, bool selected, float size) {
+    auto pos = ImGui::GetCursorScreenPos();
+    auto draw = ImGui::GetWindowDrawList();
+    bool clicked = ImGui::InvisibleButton("slot", {size, size});
+    bool hover = ImGui::IsItemHovered();
+    ImVec2 end(pos.x + size, pos.y + size);
+    draw->AddRectFilled(pos, end, hover ? IM_COL32(76,94,104,255) : IM_COL32(28,35,42,235), 5);
+    draw->AddRect(pos, end, selected ? IM_COL32(255,205,102,255) : IM_COL32(116,131,140,190),
+                  5, 0, selected ? 3.f : 1.f);
+    if (id) {
+        unsigned tex = blocks::get(id)->textures.front->getID();
+        float u = (tex % 16) / 16.f, v = (tex / 16) / 16.f;
+        float pad = size * .17f;
+        draw->AddImage((ImTextureID)(intptr_t)Atlas::textureAtlas->id,
+                       {pos.x+pad,pos.y+pad}, {end.x-pad,end.y-pad},
+                       {u,v+1.f/16}, {u+1.f/16,v});
+        if (hover) ImGui::SetTooltip("%s", blocks::REGISTRY.at(id).c_str());
+    }
+    if (number) {
+        char label[] = {char('0' + number), 0};
+        draw->AddText({pos.x+4,pos.y+2}, IM_COL32_WHITE, label);
+    }
+    return clicked;
+}
+}
 
-          ImGui::Image((ImTextureID)(intptr_t)Atlas::textureAtlas->id, ImVec2(Atlas::textureAtlas->width, Atlas::textureAtlas->height));
-          
-          // Показываем координаты при наведении
-          if (ImGui::IsItemHovered()) {
-              ImGui::BeginTooltip();
-              
-              // Получаем позицию курсора относительно текстуры
-              ImVec2 mousePos = ImGui::GetMousePos();
-              ImVec2 imageMin = ImGui::GetItemRectMin();
-              ImVec2 imageMax = ImGui::GetItemRectMax();
-              
-              // Нормализуем координаты (0-1)
-              float u = (mousePos.x - imageMin.x) / (imageMax.x - imageMin.x);
-              float v = (mousePos.y - imageMin.y) / (imageMax.y - imageMin.y);
-              
-              // Координаты в пикселях
-              int pixelX = static_cast<int>(u * Atlas::textureAtlas->width);
-              int pixelY = static_cast<int>(v * Atlas::textureAtlas->height);
-              
-              // Координаты текстуры в сетке
-              int gridX = pixelX / 16;
-              int gridY = pixelY / 16;
-              int textureId = gridY * 16 + gridX;
-              
-              ImGui::Text("Pixel: (%d, %d)", pixelX, pixelY);
-              ImGui::Text("Grid: [%d, %d]", gridX, gridY);
-              ImGui::Text("Texture ID: %d", textureId);
-              
-              // Показываем увеличенный фрагмент
-              float regionSize = 32.0f;
-              float zoom = 4.0f;
-              
-              // Вычисляем UV координаты для увеличения
-              float uv0_x = (pixelX - regionSize * 0.5f) / Atlas::textureAtlas->width;
-              float uv0_y = (pixelY - regionSize * 0.5f) / Atlas::textureAtlas->height;
-              float uv1_x = (pixelX + regionSize * 0.5f) / Atlas::textureAtlas->width;
-              float uv1_y = (pixelY + regionSize * 0.5f) / Atlas::textureAtlas->height;
-              
-              // Ограничиваем координаты
-              uv0_x = std::max(0.0f, uv0_x);
-              uv0_y = std::max(0.0f, uv0_y);
-              uv1_x = std::min(1.0f, uv1_x);
-              uv1_y = std::min(1.0f, uv1_y);
-              
-              ImGui::Image((ImTextureID)(intptr_t)Atlas::textureAtlas->id, 
-                  ImVec2(regionSize * zoom, regionSize * zoom),
-                  ImVec2(uv0_x, uv0_y),
-                  ImVec2(uv1_x, uv1_y)
-              );
-              
-              ImGui::EndTooltip();
-          }
-          
-      } else {
-          ImGui::TextColored(ImVec4(1.0f, 0.2f, 0.2f, 1.0f), "Atlas not built!");
-          if (ImGui::Button("Build Atlas Now")) {
-              Atlas::build();
-          }
-      }
-      
+void imgui::drawInventory() {
+    auto world = WorldManager::instance().getActiveWorld();
+    if (!world || !Atlas::textureAtlas) return;
+    auto& player = *world->getPlayer();
+    auto& io = ImGui::GetIO();
+    bool toggle = (!io.WantTextInput && Events::jPressed(GLFW_KEY_E)) ||
+                  (inventory && Events::jPressed(GLFW_KEY_ESCAPE));
+    if (toggle) {
+        inventory = !inventory;
+        if (inventory) restoreCursor = Events::cursor_locked;
+        if (restoreCursor) Events::toggleCursor();
+        wheel = 0;
+    }
+    captureInput = toggle || inventory || io.WantTextInput ||
+                   (!Events::cursor_locked && io.WantCaptureMouse);
+    const int count = player.slotCount;
+    if (!io.WantTextInput) {
+        for (int i = 0; i < count; ++i)
+            if (Events::jPressed(GLFW_KEY_1 + i)) player.selected = i;
+        if (!captureInput) {
+            wheel += io.MouseWheel;
+            int steps = int(wheel);
+            wheel -= steps;
+            player.selected = (player.selected - steps % count + count) % count;
+        }
+    }
 
-      if (ImGui::Button("Close")) {
-            ImGui::CloseCurrentPopup();
-      }
+    const auto screen = io.DisplaySize;
+    float side = std::clamp((screen.x - 62.f) / count, 16.f, 54.f);
+    float width = count * side + (count - 1) * 4.f + 16.f;
+    const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                       ImGuiWindowFlags_NoSavedSettings;
+    ImGui::SetNextWindowPos({screen.x*.5f,screen.y-14}, ImGuiCond_Always, {.5f,1});
+    ImGui::SetNextWindowSize({width,side+16});
+    ImGui::Begin("##Hotbar", nullptr, flags | (inventory ? 0 : ImGuiWindowFlags_NoInputs));
+    for (int i = 0; i < count; ++i) {
+        ImGui::PushID(i);
+        if (i) ImGui::SameLine(0,4);
+        if (slotButton(player.hotbar[i], i+1, i == player.selected, side)) player.selected = i;
+        if (inventory && ImGui::IsItemClicked(ImGuiMouseButton_Right)) player.hotbar[i] = 0;
+        ImGui::PopID();
+    }
+    ImGui::End();
+
+    if (!inventory) return;
+    ImGui::SetNextWindowPos({screen.x*.5f,screen.y*.45f}, ImGuiCond_Always, {.5f,.5f});
+    ImGui::SetNextWindowSize({width,std::min(230.f,screen.y*.6f)});
+    ImGui::Begin("##Creative", nullptr, flags & ~ImGuiWindowFlags_NoScrollbar);
+    ImGui::TextColored({1,.81f,.4f,1}, "Creative   /   Slot %d", player.selected+1);
+    ImGui::TextWrapped("Select a slot below or press 1-9. Click a block to assign it.");
+    ImGui::Separator();
+    int i = 0;
+    for (const auto& [id,name] : blocks::REGISTRY) {
+        if (!id) continue;
+        ImGui::PushID(int(id));
+        if (i++ % 8) ImGui::SameLine(0,4);
+        if (slotButton(id, 0, player.heldBlock() == id, side))
+            player.hotbar[player.selected] = id;
+        ImGui::PopID();
+    }
+    ImGui::TextWrapped("Right-click a slot to clear it.   E / Esc to close.");
+    ImGui::End();
+}
+
+void imgui::DrawAtlasPopup(const char* popupName) {
+    if (!ImGui::BeginPopup(popupName)) return;
+    if (auto atlas = Atlas::textureAtlas) {
+        static float scale = 1.5f;
+        ImGui::Text("Atlas  %d x %d", atlas->width, atlas->height);
+        ImGui::SliderFloat("Scale", &scale, .5f, 4.f, "%.1fx");
+        const auto screen = ImGui::GetIO().DisplaySize;
+        float side = 16 * scale;
+        ImGui::BeginChild("tiles", {std::min(16*side+20,screen.x*.65f),
+                                   std::min(16*side+20,screen.y*.6f)}, false,
+                          ImGuiWindowFlags_HorizontalScrollbar);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0,0});
+        for (int id = 0; id < 256; ++id) {
+            if (id % 16) ImGui::SameLine();
+            tile(id,{side,side});
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::Text("#%d   (%d, %d)", id, id%16, id/16);
+                auto it = resources::REGISTRY.find(id);
+                if (it != resources::REGISTRY.end()) {
+                    ImGui::TextUnformatted(it->second.c_str());
+                    tile(id,{96,96});
+                }
+                ImGui::EndTooltip();
+            }
+        }
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
+    }
+    if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
-  }
 }

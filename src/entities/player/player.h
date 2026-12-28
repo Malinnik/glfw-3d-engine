@@ -117,6 +117,11 @@ namespace entity {
 
         class Player : public Entity, public IControllable {
             public:
+                static constexpr int slotCount = 9;
+                unsigned hotbar[slotCount]{};
+                int selected = 0;
+                unsigned heldBlock() const { return hotbar[selected]; }
+
                 Player();
                 Player(Transform position);
                 ~Player() override;

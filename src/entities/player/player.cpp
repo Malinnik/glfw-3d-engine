@@ -282,8 +282,8 @@ void entity::SurvivalController::processBlockInteraction()
         if (Events::jClicked(GLFW_MOUSE_BUTTON_1)){
             chunks->set((int)iend.x, (int)iend.y, (int)iend.z, 0);
         }
-        if (Events::jClicked(GLFW_MOUSE_BUTTON_2)){
-            chunks->set((int)(iend.x)+(int)(norm.x), (int)(iend.y)+(int)(norm.y), (int)(iend.z)+(int)(norm.z), 2);
+        if (Events::jClicked(GLFW_MOUSE_BUTTON_2) && world->getPlayer()->heldBlock()){
+            chunks->set((int)(iend.x)+(int)(norm.x), (int)(iend.y)+(int)(norm.y), (int)(iend.z)+(int)(norm.z), world->getPlayer()->heldBlock());
         }
     }
     else 
@@ -325,16 +325,6 @@ void entity::CreativeController::processMovement(float delta)
             physics->velocity.y = physics->jumpStrength;
             physics->onGround = false;
         }
-    }
-
-    // Регулировка скорости колёсиком
-    if (Events::scroll_up) {
-        *speed += 1.0f;
-        Events::scroll_up = false;
-    }
-    if (Events::scroll_down) {
-        *speed = std::max(1.0f, *speed - 1.0f);
-        Events::scroll_down = false;
     }
 
     glm::vec3 desiredVelocity(0.0f);
@@ -391,8 +381,8 @@ void entity::CreativeController::processBlockInteraction()
         if (Events::jClicked(GLFW_MOUSE_BUTTON_1)){
             chunks->set((int)iend.x, (int)iend.y, (int)iend.z, 0);
         }
-        if (Events::jClicked(GLFW_MOUSE_BUTTON_2)){
-            chunks->set((int)(iend.x)+(int)(norm.x), (int)(iend.y)+(int)(norm.y), (int)(iend.z)+(int)(norm.z), 2);
+        if (Events::jClicked(GLFW_MOUSE_BUTTON_2) && world->getPlayer()->heldBlock()){
+            chunks->set((int)(iend.x)+(int)(norm.x), (int)(iend.y)+(int)(norm.y), (int)(iend.z)+(int)(norm.z), world->getPlayer()->heldBlock());
         }
     }
     else 

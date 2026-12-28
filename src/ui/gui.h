@@ -4,6 +4,11 @@
 class imgui {
 private:
   GLFWwindow *window;
+  bool inventory = false;
+  bool restoreCursor = false;
+  bool captureInput = false;
+  float wheel = 0;
+  void drawInventory();
 
 public:
   imgui(GLFWwindow *window);
@@ -24,5 +29,6 @@ public:
   void render();
   void cleanup();
 
+  bool blocksGameInput() const { return captureInput; }
   void loop();
 };
