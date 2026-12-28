@@ -127,6 +127,8 @@ namespace entity {
                 ~Player() override;
                 
                 Camera* getCamera() const { return camera; }
+                float currentSpeed() const { return glm::length(physics.velocity); }
+                float creativeSpeed() const { return speed; }
 
                 void onUpdate(float delta) override;
                 void onRender() override;

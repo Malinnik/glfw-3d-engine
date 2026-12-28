@@ -122,6 +122,11 @@ void imgui::main_bar() {
 
     ImGui::Bullet();
     ImGui::Text("FPS: %f", ImGui::GetIO().Framerate);
+    if (auto world = WorldManager::instance().getActiveWorld()) {
+      const auto* player = world->getPlayer();
+      ImGui::Text("Player speed: %.2f blocks/s", player->currentSpeed());
+      ImGui::Text("Creative speed (+/-): %.0f blocks/s", player->creativeSpeed());
+    }
     
     ShowPerlinNoisePopup("Visualize Perlin noise");
     DrawAtlasPopup("Texture Atlas");

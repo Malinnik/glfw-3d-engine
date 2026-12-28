@@ -299,6 +299,11 @@ entity::CreativeController::CreativeController(class PhysicsComponent* physicsCo
 
 void entity::CreativeController::processMovement(float delta)
 {
+    if (Events::jPressed(GLFW_KEY_EQUAL) || Events::jPressed(GLFW_KEY_KP_ADD))
+        *speed += 1.0f;
+    if (Events::jPressed(GLFW_KEY_MINUS) || Events::jPressed(GLFW_KEY_KP_SUBTRACT))
+        *speed = std::max(1.0f, *speed - 1.0f);
+
     if (Events::jPressed(GLFW_KEY_TAB))
         Events::toggleCursor();
 
