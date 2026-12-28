@@ -110,10 +110,12 @@ void Chunks::set(int x, int y, int z, int id){
 	int lz = z - cz * CHUNK_D;
 	chunk->blocksIds[(ly * CHUNK_D + lz) * CHUNK_W + lx] = id;
 	chunk->modified = true;
+    if (onEdit) onEdit(*chunk);
 
 	if (lx == 0 && (chunk = getChunk(cx+ox-1, cy+oy, cz+oz))) chunk->modified = true;
 	if (ly == 0 && (chunk = getChunk(cx+ox, cy+oy-1, cz+oz))) chunk->modified = true;
 	if (lz == 0 && (chunk = getChunk(cx+ox, cy+oy, cz+oz-1))) chunk->modified = true;
+    if (onEdit) onEdit(*chunk);
 
 	if (lx == CHUNK_W-1 && (chunk = getChunk(cx+ox+1, cy+oy, cz+oz))) chunk->modified = true;
 	if (ly == CHUNK_H-1 && (chunk = getChunk(cx+ox, cy+oy+1, cz+oz))) chunk->modified = true;
@@ -341,7 +343,7 @@ bool Chunks::_buildMeshes(BlockRenderer* renderer) {
         chunk->modified = false;
         delete meshes[i];
         meshes[i] = nullptr;
-        if (chunk->isEmpty()) continue;
+        if (chunk->isEmpty()) { chunk->lightTexture.reset(); continue; }
 
         const Chunk* neighbors[27];
         int n = 0;
@@ -350,6 +352,7 @@ bool Chunks::_buildMeshes(BlockRenderer* renderer) {
                 for (int dx = -1; dx <= 1; ++dx)
                     neighbors[n++] = getChunk(chunk->x + dx, chunk->y + dy, chunk->z + dz);
         meshes[i] = renderer->render(chunk, neighbors);
+        if (!meshes[i]) chunk->lightTexture.reset();
         ++built;
     }
     return built != 0;

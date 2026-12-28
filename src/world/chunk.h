@@ -2,6 +2,7 @@
 
 #include "blocks/block.h"
 #include <memory>
+#include "graphics/LightTexture.h"
 
 #define CHUNK_W 16
 #define CHUNK_H 16
@@ -15,6 +16,7 @@ class Chunk{
         int x, y, z;
         unsigned int blocksIds[CHUNK_BLOCKS];
         std::unique_ptr<LightVolume> light;
+        LightTexture lightTexture;
         bool lightDirty = true;
         bool lightingReady = false;
         uint64_t revision = 0;

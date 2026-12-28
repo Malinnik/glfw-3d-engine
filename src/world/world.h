@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include "world/lighting/LightEngine.h"
 
 #include "graphics/shader.h"
 #include "graphics/texture.h"
@@ -25,6 +26,8 @@ class World{
 
 
     public:
+        lighting::LightEngine lights{&worldFiles};
+        WorldLightingSettings settings;
         World();
         ~World();
 

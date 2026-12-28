@@ -25,6 +25,14 @@ World::World()
     }
     chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
     chunkGenerator = std::make_unique<ChunkGenerator>(&worldFiles);
+    chunks->onEdit = [this](Chunk& changed) {
+        worldFiles.put(reinterpret_cast<const char*>(changed.blocksIds),changed.x,changed.y,changed.z);
+        lights.invalidate(changed.x,changed.z);
+        for (int dx=-1; dx<=1; ++dx) for (int dz=-1; dz<=1; ++dz)
+            for (unsigned y=0; y<chunks->h; ++y)
+                if (Chunk* c = chunks->getChunk(changed.x+dx,chunks->oy+int(y),changed.z+dz))
+                    c->lightingReady = false;
+    };
     chunks->setWorldFiles(&worldFiles);
     chunks->setGenerator(chunkGenerator.get());
 
@@ -66,6 +74,7 @@ void World::draw()
     texture->bind();
     shader->uniformInt("u_texture0", 0);
     shader->uniformInt("u_vertices", 1);
+    shader->uniformInt("u_light", 2);
     shader->uniformMatrix("projview", camera->getProjection()*camera->getView());
     mat4 model(1.0f);
     // player->onRender();
@@ -84,6 +93,12 @@ void World::draw()
             continue;
         }
 
+        if (!chunk->lightingReady) {
+            chunk->light = lights.solve(chunk->x,chunk->y,chunk->z,settings);
+            chunk->lightingReady = chunk->lightDirty = true;
+        }
+        chunk->lightTexture.bind(*chunk->light,chunk->lightDirty);
+        chunk->lightDirty = false;
         model = glm::translate(mat4(1.0f), vec3(chunk->x*CHUNK_W+0.5f, chunk->y*CHUNK_H+0.5f, chunk->z*CHUNK_D+0.5f));
         shader->uniformMatrix("model", model);
         mesh->draw(GL_TRIANGLES);

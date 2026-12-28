@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 #include <vector>
+#include <functional>
 
 #include "blocks/block.h"
 #include "graphics/BlockRenderer.h"
@@ -19,6 +20,7 @@ class Chunks {
         Mesh **meshes;
         Mesh **meshesSecond;
         size_t volume;
+        std::function<void(Chunk&)> onEdit;
 
         ChunkGenerator* generator = nullptr;
         std::vector<ChunkResult> pendingChunks;
