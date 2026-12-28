@@ -1,6 +1,7 @@
 #pragma once
 
 #include <thread>
+#include "lighting/LightEngine.h"
 #include <vector>
 #include <mutex>
 #include <condition_variable>
@@ -11,6 +12,14 @@
 
 struct ChunkTask {
     int x, y, z;
+    std::weak_ptr<int> ticket;
+};
+
+struct LightingJob {
+    ChunkTask task;
+    WorldLightingSettings settings;
+    std::unique_ptr<LightVolume> result;
+    double elapsed = 0;
 };
 
 struct ChunkResult {
@@ -21,10 +30,13 @@ struct ChunkResult {
 
 class ChunkGenerator {
     public:
-        ChunkGenerator(WorldFiles* worldFiles);
+        ChunkGenerator(WorldFiles* worldFiles, lighting::LightEngine& lights);
         ~ChunkGenerator();
 
-        void requestChunk(int x, int y, int z);
+        void requestChunk(Chunk& c);
+        void requestLight(Chunk& c, const WorldLightingSettings& settings);
+        bool pollLight(LightingJob& job);
+        std::atomic<int> pendingLights{0};
 
         void fetchReadyChunks(std::vector<ChunkResult>& outResults);
 
@@ -32,6 +44,8 @@ class ChunkGenerator {
 
     private:
         void workerLoop();
+        lighting::LightEngine& engine;
+        std::queue<LightingJob> lightTasks, lightResults;
         WorldFiles* m_worldFiles = nullptr;
 
         std::vector<std::thread> m_threads;

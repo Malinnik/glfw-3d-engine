@@ -30,6 +30,12 @@ class World{
         lighting::LightEngine lights{&worldFiles};
         WorldLightingSettings settings;
         WorldTime clock;
+        struct LightingStats {
+            double cpuMs = 0, uploadMs = 0, lastJobMs = 0;
+            int pending = 0, dirty = 0, volumes = 0, textures = 0;
+        } stats;
+        double cpuBudget = 2, uploadBudget = 2;
+        void relight();
         World();
         ~World();
 
@@ -45,6 +51,8 @@ class World{
         const float Gravity = 32;
     
     private:
+        void processLights(glm::vec3 position);
+        std::vector<std::pair<float,Chunk*>> candidates;
         std::unique_ptr<Chunks> chunks;
         std::unique_ptr<ChunkGenerator> chunkGenerator;
         std::unique_ptr<entity::player::Player> player;

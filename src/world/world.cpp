@@ -1,4 +1,6 @@
 #include "world.h"
+#include <chrono>
+#include <algorithm>
 #include "loaders/image/png_loader.h"
 #include <glad/glad.h>
 #include "glm/glm.hpp"
@@ -24,14 +26,14 @@ World::World()
         if (slot == player->slotCount) break;
     }
     chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
-    chunkGenerator = std::make_unique<ChunkGenerator>(&worldFiles);
+    chunkGenerator = std::make_unique<ChunkGenerator>(&worldFiles,lights);
     chunks->onEdit = [this](Chunk& changed) {
         worldFiles.put(reinterpret_cast<const char*>(changed.blocksIds),changed.x,changed.y,changed.z);
         lights.invalidate(changed.x,changed.z);
         for (int dx=-1; dx<=1; ++dx) for (int dz=-1; dz<=1; ++dz)
             for (unsigned y=0; y<chunks->h; ++y)
                 if (Chunk* c = chunks->getChunk(changed.x+dx,chunks->oy+int(y),changed.z+dz))
-                    c->lightingReady = false;
+                    c->invalidateLight();
     };
     chunks->setWorldFiles(&worldFiles);
     chunks->setGenerator(chunkGenerator.get());
@@ -56,6 +58,55 @@ void World::update(float delta, bool controlPlayer)
     chunks->update();
 }
 
+namespace {
+using Timer = std::chrono::steady_clock;
+double elapsed(Timer::time_point start) {
+    return std::chrono::duration<double,std::milli>(Timer::now()-start).count();
+}
+}
+
+void World::relight() {
+    for (size_t i=0;i<chunks->volume;++i)
+        if (auto c = chunks->chunks[i]; c && c->ready) c->invalidateLight();
+}
+
+void World::processLights(glm::vec3 position) {
+    auto start = Timer::now();
+    LightingJob job;
+    while (elapsed(start)<cpuBudget && chunkGenerator->pollLight(job)) {
+        if (job.task.ticket.expired()) continue;
+        auto c = chunks->getChunk(job.task.x,job.task.y,job.task.z);
+        if (!c || c->ticket != job.task.ticket.lock()) continue;
+        c->queued = false;
+        c->light = std::move(job.result);
+        c->lightingReady = c->lightDirty = true;
+        stats.lastJobMs = job.elapsed;
+    }
+
+    candidates.clear();
+    stats.dirty = stats.volumes = stats.textures = 0;
+    for (size_t i=0;i<chunks->volume;++i) {
+        Chunk* c = chunks->chunks[i];
+        if (!c || !c->ready) continue;
+        stats.volumes += bool(c->light);
+        stats.textures += c->lightTexture.allocated();
+        if (c->lightingReady || !chunks->meshes[i]) continue;
+        ++stats.dirty;
+        if (c->queued) continue;
+        auto delta = glm::vec3(c->x,c->y,c->z)*16.f + 8.f - position;
+        candidates.emplace_back(glm::dot(delta,delta),c);
+    }
+    int limit = std::min<int>(48-chunkGenerator->pendingLights.load(),int(candidates.size()));
+    if (limit>0) {
+        std::partial_sort(candidates.begin(),candidates.begin()+limit,candidates.end());
+        for (int i=0;i<limit && elapsed(start)<cpuBudget;++i)
+            chunkGenerator->requestLight(*candidates[i].second,settings);
+    }
+    stats.pending = chunkGenerator->pendingLights;
+    stats.cpuMs = elapsed(start);
+    stats.uploadMs = 0;
+}
+
 void World::draw()
 {
     Camera* camera = CameraManager::instance().getActiveCamera();
@@ -70,6 +121,7 @@ void World::draw()
     chunks->setCenter(camera->position.x, camera->position.y, camera->position.z);
     chunks->_buildMeshes(&blockRenderer);
     chunks->loadVisible(&worldFiles);
+    processLights(camera->position);
 
     shader->use();
     shader->uniformFloat("u_sunBrightness",day.brightness);
@@ -98,12 +150,20 @@ void World::draw()
             continue;
         }
 
-        if (!chunk->lightingReady) {
-            chunk->light = lights.solve(chunk->x,chunk->y,chunk->z,settings);
-            chunk->lightingReady = chunk->lightDirty = true;
+        if (!chunk->light) continue;
+        bool upload = chunk->lightDirty || !chunk->lightTexture.allocated();
+        if (upload && stats.uploadMs >= uploadBudget) {
+            if (!chunk->lightTexture.allocated()) continue;
+            upload = false;
         }
-        chunk->lightTexture.bind(*chunk->light,chunk->lightDirty);
-        chunk->lightDirty = false;
+        if (upload) {
+            auto start = Timer::now();
+            chunk->lightTexture.bind(*chunk->light,true);
+            stats.uploadMs += elapsed(start);
+            chunk->lightDirty = false;
+        } else {
+            chunk->lightTexture.bind(*chunk->light,false);
+        }
         model = glm::translate(mat4(1.0f), vec3(chunk->x*CHUNK_W+0.5f, chunk->y*CHUNK_H+0.5f, chunk->z*CHUNK_D+0.5f));
         shader->uniformMatrix("model", model);
         mesh->draw(GL_TRIANGLES);

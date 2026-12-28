@@ -327,7 +327,7 @@ bool Chunks::loadVisible(WorldFiles *worldFiles)
 
         // Отправляем запрос на генерацию/загрузку
         if (generator) {
-            generator->requestChunk(chunkX, chunkY, chunkZ);
+            generator->requestChunk(*chunk);
         }
         loaded++;
     }
@@ -374,7 +374,7 @@ void Chunks::update()
 
         // Ищем индекс чанка по мировым координатам
         int idx = getChunkIndex(x, y, z);   // метод, который переводит мировые координаты чанка в индекс массива
-        if (idx == -1 || !chunks[idx] || chunks[idx]->ready)
+        if (result.task.ticket.expired() || idx == -1 || !chunks[idx] || chunks[idx]->ready)
             continue;   // чанк мог быть уже выгружен (например, при перемещении мира)
 
         // Копируем сгенерированные блоки в наш чанк-заглушку

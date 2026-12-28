@@ -19,7 +19,13 @@ class Chunk{
         LightTexture lightTexture;
         bool lightDirty = true;
         bool lightingReady = false;
-        uint64_t revision = 0;
+        // Replacing the ticket cancels outstanding jobs, including on eviction.
+        std::shared_ptr<int> ticket = std::make_shared<int>(0);
+        bool queued = false;
+        void invalidateLight() {
+            if (queued) ticket = std::make_shared<int>(0);
+            queued = lightingReady = false;
+        }
         bool modified = true;
         bool ready = false;
         bool edited = false;

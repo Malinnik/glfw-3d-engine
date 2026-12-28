@@ -1,10 +1,10 @@
 #include "ChunkGenerator.h"
 
-#include <loguru.hpp>
+#include <chrono>
 #include "fmt/format.h"
 #include "world/generation.h"
 
-ChunkGenerator::ChunkGenerator(WorldFiles* worldFiles) : m_worldFiles(worldFiles)
+ChunkGenerator::ChunkGenerator(WorldFiles* worldFiles, lighting::LightEngine& lights) : engine(lights), m_worldFiles(worldFiles)
 {
     unsigned count = std::thread::hardware_concurrency();
     count = count > 4 ? 4 : (count > 1 ? count - 1 : 1);
@@ -22,11 +22,11 @@ ChunkGenerator::~ChunkGenerator()
     shutdown();
 }
 
-void ChunkGenerator::requestChunk(int x, int y, int z)
+void ChunkGenerator::requestChunk(Chunk& c)
 {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_taskQueue.push({x, y, z});
+        m_taskQueue.push({c.x,c.y,c.z,c.ticket});
     }
     m_condition.notify_one();
 }
@@ -38,6 +38,25 @@ void ChunkGenerator::fetchReadyChunks(std::vector<ChunkResult> &outResults)
         outResults.push_back(std::move(m_resultQueue.front()));
         m_resultQueue.pop();
     }
+}
+
+void ChunkGenerator::requestLight(Chunk& c, const WorldLightingSettings& settings) {
+    {
+        std::lock_guard lock(m_mutex);
+        lightTasks.push({{c.x,c.y,c.z,c.ticket},settings});
+        ++pendingLights;
+        c.queued = true;
+    }
+    m_condition.notify_one();
+}
+
+bool ChunkGenerator::pollLight(LightingJob& job) {
+    std::lock_guard lock(m_mutex);
+    if (lightResults.empty()) return false;
+    job = std::move(lightResults.front());
+    lightResults.pop();
+    --pendingLights;
+    return true;
 }
 
 void ChunkGenerator::shutdown()
@@ -53,17 +72,35 @@ void ChunkGenerator::shutdown()
 
 void ChunkGenerator::workerLoop()
 {
+    bool preferLight = true;
     while(m_running)
     {
         ChunkTask task;
         {
             std::unique_lock<std::mutex> lock(m_mutex);
-            m_condition.wait(lock, [this] {return !m_taskQueue.empty() || !m_running;});
+            m_condition.wait(lock, [this] {return !m_taskQueue.empty() || !lightTasks.empty() || !m_running;});
             if (!m_running) break;
+            if (!lightTasks.empty() && (preferLight || m_taskQueue.empty())) {
+                preferLight = false;
+                auto job = std::move(lightTasks.front());
+                lightTasks.pop();
+                lock.unlock();
+                auto& t = job.task;
+                if (t.ticket.expired()) { --pendingLights; continue; }
+                auto start = std::chrono::steady_clock::now();
+                job.result = engine.solve(t.x,t.y,t.z,job.settings);
+                job.elapsed = std::chrono::duration<double,std::milli>(
+                    std::chrono::steady_clock::now()-start).count();
+                lock.lock();
+                lightResults.push(std::move(job));
+                continue;
+            }
+            preferLight = true;
             task = m_taskQueue.front();
             m_taskQueue.pop();
         }
 
+        if (task.ticket.expired()) continue;
         ChunkResult result;
         result.task = task;
         bool loaded = false;
