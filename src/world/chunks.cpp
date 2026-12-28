@@ -257,7 +257,12 @@ void Chunks::translate(int dx, int dy, int dz)
 					delete mesh;
 					continue;
 				}
-				meshesSecond[(ny * d + nz) * w + nx] = mesh;
+				// A retained boundary can lose the neighbor that hid its water face.
+                if ((dx && (nx == 0 || nx == w-1)) ||
+                    (dy && (ny == 0 || ny == h-1)) ||
+                    (dz && (nz == 0 || nz == d-1)))
+                    chunk->modified = true;
+                meshesSecond[(ny * d + nz) * w + nx] = mesh;
 				chunksSecond[(ny * d + nz) * w + nx] = chunk;
 			}
 		}

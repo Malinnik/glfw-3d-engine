@@ -8,7 +8,7 @@
 #include <loguru.hpp>
 
 
-World::World()
+World::World(int maxRenderDistance)
 {
     blocks::initializeBlocks();
     Atlas::build();
@@ -27,7 +27,9 @@ World::World()
         player->hotbar[slot++] = id;
         if (slot == player->slotCount) break;
     }
-    chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
+    maxRenderDistance = std::clamp(maxRenderDistance,16,1024);
+    chunks = std::make_unique<Chunks>(maxRenderDistance*2,8,maxRenderDistance*2, 0,0,0);
+    player->getCamera()->farPlane = std::max(400.f, 1.5f * renderDistance * CHUNK_W);
     // Indices stay camera-relative when the streaming window moves.
     // Submit near surfaces first so distant fragments can fail depth early.
     for (size_t i=0;i<chunks->volume;++i) {
@@ -123,6 +125,7 @@ void World::draw()
 {
     Camera* camera = CameraManager::instance().getActiveCamera();
     if (!camera) return;
+    camera->farPlane = std::max(400.f, 1.5f * renderDistance * CHUNK_W);
     camera->updateFrustum();
 
     auto day = clock.sample(settings,camera->position.y);
@@ -154,12 +157,19 @@ void World::draw()
     shader->uniformInt("u_light", 2);
     shader->uniformMatrix("projview", camera->getProjection()*camera->getView());
     mat4 model(1.0f);
+    visibleWater.clear();
+    const int centerX = chunks->ox + int(chunks->w / 2);
+    const int centerZ = chunks->oz + int(chunks->d / 2);
     for (auto [distance,i] : drawOrder) {
         Chunk* chunk = chunks->chunks[i];
         if (chunk == nullptr)
             continue;
         Mesh* mesh = chunks->meshes[i];
         if (mesh == nullptr)
+            continue;
+        // Match the even-sized streaming window at the maximum distance.
+        if (chunk->x < centerX - renderDistance || chunk->x >= centerX + renderDistance ||
+            chunk->z < centerZ - renderDistance || chunk->z >= centerZ + renderDistance)
             continue;
 
         //Отсечение невидимых чанков
@@ -171,7 +181,7 @@ void World::draw()
         unsigned facing = (eye.y>chunkMin.y) | ((eye.y<chunkMax.y)<<1)
                         | ((eye.x>chunkMin.x)<<2) | ((eye.x<chunkMax.x)<<3)
                         | ((eye.z>chunkMin.z)<<4) | ((eye.z<chunkMax.z)<<5);
-        if (!(chunk->faceMask & facing)) continue;
+        if (!mesh->hasWater() && !(chunk->faceMask & facing)) continue;
         if (!camera->frustum.isAABBVisible(chunkMin, chunkMax)) {
             continue;
         }
@@ -194,6 +204,32 @@ void World::draw()
         model = glm::translate(mat4(1.0f), vec3(chunk->x*CHUNK_W+0.5f, chunk->y*CHUNK_H+0.5f, chunk->z*CHUNK_D+0.5f));
         shader->uniformMatrix("model", model);
         mesh->draw(GL_TRIANGLES);
+        if (mesh->hasWater()) visibleWater.push_back(i);
+    }
+
+    if (!visibleWater.empty()) {
+        auto drawWater = [&] {
+            for (size_t i : visibleWater) {
+                auto c = chunks->chunks[i];
+                c->lightTexture.bind(*c->light,false);
+                auto origin = vec3(c->x*CHUNK_W,c->y*CHUNK_H,c->z*CHUNK_D) + .5f;
+                shader->uniformMatrix("model", glm::translate(mat4(1.f),origin));
+                chunks->meshes[i]->drawWater();
+            }
+        };
+
+        // Resolve the nearest water surface against the completed opaque
+        // scene. Blend it once, even when looking through several chunks.
+        glDisable(GL_CULL_FACE);
+        glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+        drawWater();
+        glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_EQUAL);
+        drawWater();
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_CULL_FACE);
     }
 
     player->onRender();

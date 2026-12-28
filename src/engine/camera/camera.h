@@ -15,6 +15,7 @@ class Camera {
 
         vec3 position;
         float fov;
+        float farPlane = 400.f;
         mat4 rotation;
 
         float camX = 0.0f;

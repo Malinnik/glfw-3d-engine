@@ -30,6 +30,7 @@ class World{
         lighting::LightEngine lights{&worldFiles};
         WorldLightingSettings settings;
         WorldTime clock;
+        int renderDistance = 16; // Horizontal half-width in chunks
         int lightMode = 0;
         bool disableAO = false;
         struct LightingStats {
@@ -38,7 +39,7 @@ class World{
         } stats;
         double cpuBudget = 2, uploadBudget = 2;
         void relight();
-        World();
+        explicit World(int maxRenderDistance = 512);
         ~World();
 
         void update(float delta, bool controlPlayer = true);
@@ -54,6 +55,7 @@ class World{
     
     private:
         std::vector<std::pair<int,size_t>> drawOrder;
+        std::vector<size_t> visibleWater;
         bool refreshLights = true;
         void processLights(glm::vec3 position);
         std::vector<std::pair<float,Chunk*>> candidates;

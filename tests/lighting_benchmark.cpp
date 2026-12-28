@@ -14,6 +14,8 @@ int main() {
     glfwSwapInterval(0);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     auto& manager = WorldManager::instance();
     auto world = manager.createWorld<World>();
     auto camera = world->getPlayer()->getCamera();
@@ -96,6 +98,47 @@ int main() {
     world->draw();
     if (!settle() || pixel()!=red || glGetError()) return 8;
     std::puts("PASS lighting render");
+
+    // A two-block pool straddling a negative chunk boundary. The solid
+    // behind it must remain visible through the same amount of water
+    // regardless of which chunk is submitted first.
+    camera->position.z = -12.5f;
+    world->lightMode = 3;
+    while (!chunks->getChunk(0,6,-2) || !chunks->getChunk(0,6,-2)->ready) {
+        if (std::chrono::duration<double>(Timer::now()-start).count()>120) return 10;
+        chunks->update();
+        world->draw();
+    }
+    auto water = blocks::WATER_BLOCK->id;
+    auto snow = blocks::SNOW_BLOCK->id;
+    chunks->set(0,101,-18,snow);
+    if (!settle()) return 11;
+    auto dry = pixel();
+    chunks->set(0,101,-16,water);
+    if (!settle()) return 12;
+    auto one = pixel();
+    chunks->set(0,101,-17,water);
+    if (!settle()) return 13;
+    auto two = pixel();
+    if (one==dry || one!=two) return 14;
+    chunks->set(0,101,-18,blocks::DIRT_BLOCK->id);
+    if (!settle() || pixel()==two) return 15;
+
+    chunks->set(0,101,-18,0);
+    chunks->set(0,101,-15,snow);
+    camera->position.z = -19.5f;
+    camera->rotate(0,glm::radians(180.f),0);
+    if (!settle()) return 16;
+    auto opposite = pixel();
+    if (opposite==dry || opposite[2]<=opposite[0]) return 17;
+
+    chunks->set(0,101,-15,0);
+    chunks->set(0,101,-14,snow);
+    camera->position.z = -16.5f;
+    if (!settle()) return 18;
+    auto inside = pixel();
+    if (inside[2]<=inside[0] || glGetError()) return 19;
+    std::puts("PASS water across chunks, opaque background and underwater view");
 #endif
     manager.clearWorlds();
 }

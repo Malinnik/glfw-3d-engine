@@ -6,7 +6,7 @@
 #include "world/chunk.h"
 
 class BlockRenderer {
-    std::vector<unsigned int> buffer = std::vector<unsigned int>(CHUNK_BLOCKS * 24);
+    std::vector<unsigned> opaque, water;
     unsigned quadIndices = 0;
 
     public:

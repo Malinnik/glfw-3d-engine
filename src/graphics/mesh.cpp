@@ -17,7 +17,8 @@ Mesh::Mesh(const float *buffer, size_t vertices, const int *attrs) : vertices(ve
 
 // Four packed vertices per texel keep even worst-case chunks below the
 // OpenGL 3.3 minimum texture-buffer limit of 65536 texels.
-Mesh::Mesh(const unsigned int* packed, size_t count, unsigned indices) : vertices(count), vertexSize(1)
+Mesh::Mesh(const unsigned int* packed, size_t count, unsigned indices, size_t solids)
+    : vertices(count), vertexSize(1), opaqueVertices(solids)
 {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
@@ -47,14 +48,19 @@ void Mesh::reload(const float *buffer, size_t vertices)
 
 void Mesh::draw(unsigned int primitive)
 {
-    if (vertexTexture) {
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_BUFFER, vertexTexture);
-        glActiveTexture(GL_TEXTURE0);
-        glBindVertexArray(vao);
-        glDrawElements(primitive,GLsizei(vertices/4*6),GL_UNSIGNED_INT,nullptr);
-        glBindVertexArray(0);
-        return;
-    }
-    renderer::opengl::Mesh::draw(primitive, vao, vertices);
+    if (vertexTexture) drawQuads(0, opaqueVertices);
+    else renderer::opengl::Mesh::draw(primitive, vao, vertices);
+}
+
+void Mesh::drawQuads(size_t first, size_t count)
+{
+    if (!count) return;
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, vertexTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(vao);
+    const size_t offset = first/4*6*sizeof(unsigned);
+    glDrawElements(GL_TRIANGLES, GLsizei(count/4*6), GL_UNSIGNED_INT,
+                   reinterpret_cast<const void*>(offset));
+    glBindVertexArray(0);
 }
