@@ -30,6 +30,8 @@ class World{
         lighting::LightEngine lights{&worldFiles};
         WorldLightingSettings settings;
         WorldTime clock;
+        int lightMode = 0;
+        bool disableAO = false;
         struct LightingStats {
             double cpuMs = 0, uploadMs = 0, lastJobMs = 0;
             int pending = 0, dirty = 0, volumes = 0, textures = 0;

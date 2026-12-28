@@ -127,6 +127,7 @@ namespace entity {
                 ~Player() override;
                 
                 Camera* getCamera() const { return camera; }
+                const glm::ivec3* selectedPosition() const { return hasTarget ? &targetBlock : nullptr; }
                 float currentSpeed() const { return glm::length(physics.velocity); }
                 float creativeSpeed() const { return speed; }
 

@@ -128,6 +128,8 @@ void World::draw()
     shader->use();
     shader->uniformFloat("u_sunBrightness",day.brightness);
     shader->uniformVec3("u_sunColor",day.sun);
+    shader->uniformInt("u_mode",lightMode);
+    shader->uniformInt("u_disableAO",disableAO);
     // ensure texture unit 0 active and sampler points to it
     glActiveTexture(GL_TEXTURE0);
     texture->bind();

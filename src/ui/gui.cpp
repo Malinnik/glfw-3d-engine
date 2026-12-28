@@ -49,6 +49,7 @@ void imgui::cleanup() {
 void imgui::loop()
 {
   main_bar();
+  if (showLighting) drawLighting();
   drawInventory();
 }
 
@@ -104,6 +105,7 @@ void imgui::main_bar() {
   }
 
   if (ImGui::BeginMenu("Debug", true)) {
+    ImGui::MenuItem("Lighting",nullptr,&showLighting);
     if (ImGui::Button("Show shader")) {
       ImGui::OpenPopup("Debug shader");
     }
@@ -409,4 +411,77 @@ void imgui::DrawAtlasPopup(const char* popupName) {
     }
     if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+}
+
+void imgui::drawLighting() {
+    auto w = WorldManager::instance().getActiveWorld();
+    if (!w) return;
+    ImGui::SetNextWindowSize({355,650},ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Lighting",&showLighting)) {
+        ImGui::End();
+        return;
+    }
+    auto& clock = w->clock;
+    auto& settings = w->settings;
+    int minutes = int(clock.timeOfDay*1440);
+    ImGui::Text("World time   %02d:%02d",minutes/60,minutes%60);
+    if (ImGui::SliderInt("Minutes",&minutes,0,1439))
+        clock.timeOfDay = std::clamp(minutes,0,1439)/1440.;
+    const char* presets[] = {"Night","Sunrise","Noon","Sunset"};
+    for (int i=0;i<4;++i) {
+        if (i) ImGui::SameLine();
+        if (ImGui::Button(presets[i])) clock.timeOfDay = i*.25;
+    }
+    ImGui::Checkbox("Freeze time",&clock.frozen);
+    ImGui::SliderFloat("Day (s)",&settings.dayDuration,1,86400,"%.0f",
+                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Night",&settings.nightBrightness,0,1,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+    auto player = w->getPlayer();
+    auto day = clock.sample(settings,player->getCamera()->position.y);
+    ImGui::Text("Sunlight %.0f%%",day.brightness*100);
+    ImGui::SameLine();
+    ImGui::ColorButton("Sun",{day.sun.r,day.sun.g,day.sun.b,1});
+    ImGui::SameLine();
+    ImGui::ColorButton("Sky",{day.sky.r,day.sky.g,day.sky.b,1});
+    if (ImGui::CollapsingHeader("Atmosphere")) {
+        static WorldLightingSettings draft = settings;
+        ImGui::InputInt("Space",&draft.spaceHeight);
+        ImGui::InputInt("Sun plane",&draft.sunlightHeight);
+        ImGui::InputInt("Fade starts",&draft.darknessStart);
+        ImGui::InputInt("Dark below",&draft.darknessHeight);
+        if (!draft.valid()) ImGui::TextWrapped("Use ascending heights from darkness to space within +/-4096.");
+        else if (ImGui::Button("Apply heights")) {
+            draft.dayDuration = settings.dayDuration;
+            draft.nightBrightness = settings.nightBrightness;
+            settings = draft;
+            w->relight();
+        }
+    }
+    ImGui::Separator();
+    ImGui::TextUnformatted("Selected block");
+    auto p = player->selectedPosition();
+    auto c = p ? w->getChunks()->getChunkByBlock(p->x,p->y,p->z) : nullptr;
+    if (c && c->light && c->lightingReady) {
+        auto l = (*c->light)[((1+(p->y&15))*18+1+(p->z&15))*18+1+(p->x&15)];
+        ImGui::Text("Sky %d   R %d   G %d   B %d",l.sky(),l.red(),l.green(),l.blue());
+        auto color = glm::max(day.sun*(day.brightness*l.sky()/15.f),
+                              glm::vec3(l.red(),l.green(),l.blue())/15.f);
+        ImGui::SameLine();
+        ImGui::ColorButton("Result",{color.r,color.g,color.b,1});
+    } else ImGui::TextDisabled("No sample");
+    ImGui::Combo("View",&w->lightMode,"Normal\0Sky only\0RGB only\0Fullbright\0");
+    ImGui::Checkbox("Disable AO",&w->disableAO);
+    ImGui::Separator();
+    const auto& s = w->stats;
+    ImGui::Text("Pending %d   Dirty %d",s.pending,s.dirty);
+    ImGui::Text("CPU %.2f ms   Uploads %.2f ms",s.cpuMs,s.uploadMs);
+    ImGui::Text("Last worker job %.2f ms",s.lastJobMs);
+    double mib = sizeof(LightVolume)/1048576.;
+    ImGui::Text("Volumes %.1f MiB   GPU %.1f MiB",s.volumes*mib,s.textures*mib);
+    ImGui::DragScalar("CPU budget",ImGuiDataType_Double,&w->cpuBudget,.1f);
+    ImGui::DragScalar("Upload budget",ImGuiDataType_Double,&w->uploadBudget,.1f);
+    w->cpuBudget = std::clamp(w->cpuBudget,.5,16.);
+    w->uploadBudget = std::clamp(w->uploadBudget,.1,16.);
+    if (ImGui::Button("Recalculate loaded lighting")) w->relight();
+    ImGui::End();
 }

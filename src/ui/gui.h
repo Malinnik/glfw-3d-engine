@@ -9,6 +9,8 @@ private:
   bool captureInput = false;
   float wheel = 0;
   void drawInventory();
+  bool showLighting = false;
+  void drawLighting();
 
 public:
   imgui(GLFWwindow *window);
