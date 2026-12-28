@@ -105,6 +105,7 @@ void Chunks::set(int x, int y, int z, int id){
 	if (!chunk || !chunk->ready)
 		return;
 	chunk->edited = true;
+    meshesDirty = true;
 	int lx = x - cx * CHUNK_W;
 	int ly = y - cy * CHUNK_H;
 	int lz = z - cz * CHUNK_D;
@@ -231,6 +232,7 @@ void Chunks::setCenter(int x, int y, int z)
 
 void Chunks::translate(int dx, int dy, int dz)
 {
+    slotsAvailable = meshesDirty = true;
 	for (unsigned int i = 0; i < volume; i++)
 	{
 		chunksSecond[i] = nullptr;
@@ -275,6 +277,7 @@ void Chunks::translate(int dx, int dy, int dz)
 
 bool Chunks::loadVisible(WorldFiles *worldFiles)
 {
+    if (!slotsAvailable) return false;
     // 1. Собираем все пустые слоты с их квадратом расстояния до центра
     std::vector<std::pair<int, int>> emptySlots; // pair(расстояние^2, индекс)
     float centerX = (w - 1) * 0.5f;
@@ -296,8 +299,10 @@ bool Chunks::loadVisible(WorldFiles *worldFiles)
         }
     }
 
-    if (emptySlots.empty())
+    if (emptySlots.empty()) {
+        slotsAvailable = false;
         return false;
+    }
 
     // 2. Сортируем по возрастанию расстояния (ближайшие первыми)
     constexpr int MAX_LOADS_PER_FRAME = 32;
@@ -336,6 +341,8 @@ bool Chunks::loadVisible(WorldFiles *worldFiles)
 }
 
 bool Chunks::_buildMeshes(BlockRenderer* renderer) {
+    if (!meshesDirty) return false;
+    meshesDirty = false;
     int built = 0;
     for (size_t i = 0; i < volume; ++i) {
         Chunk* chunk = chunks[i];
@@ -379,6 +386,7 @@ void Chunks::update()
 
         // Копируем сгенерированные блоки в наш чанк-заглушку
         memcpy(chunks[idx]->blocksIds, result.blocks, sizeof(result.blocks));
+        meshesDirty = true;
         chunks[idx]->ready = true;
         chunks[idx]->modified = true;
         if (chunks[idx]->isEmpty()) continue;

@@ -28,8 +28,9 @@ void main() {
     ivec3 a = face<2 ? ivec3(1,0,0) : ivec3(0,1,0);
     ivec3 b = face<4 ? ivec3(0,0,1) : ivec3(1,0,0);
     int i = int((data>>30)&1u), j = int(data>>31);
-    ivec3 p = corner + ivec3(1) + min(n,ivec3(0)) - i*a - j*b;
+    ivec3 p = corner + ivec3(1) - max(n,ivec3(0)) - i*a - j*b;
     vec3 emission = sampleLight(p).rgb;
+    if (max(emission.r,max(emission.g,emission.b)) < 1.) emission = vec3(0);
     p += n;
     a *= 2*i-1;
     b *= 2*j-1;

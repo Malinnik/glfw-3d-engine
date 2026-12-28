@@ -28,6 +28,15 @@ World::World()
         if (slot == player->slotCount) break;
     }
     chunks = std::make_unique<Chunks>(16*2,8,16*2, 0,0,0);
+    // Indices stay camera-relative when the streaming window moves.
+    // Submit near surfaces first so distant fragments can fail depth early.
+    for (size_t i=0;i<chunks->volume;++i) {
+        int x = int(i%chunks->w)-int(chunks->w/2);
+        int z = int(i/chunks->w%chunks->d)-int(chunks->d/2);
+        int y = int(i/(chunks->w*chunks->d))-int(chunks->h/2);
+        drawOrder.emplace_back(x*x+y*y+z*z,i);
+    }
+    std::sort(drawOrder.begin(),drawOrder.end());
     chunkGenerator = std::make_unique<ChunkGenerator>(&worldFiles,lights);
     chunks->onEdit = [this](Chunk& changed) {
         worldFiles.put(reinterpret_cast<const char*>(changed.blocksIds),changed.x,changed.y,changed.z);
@@ -68,6 +77,7 @@ double elapsed(Timer::time_point start) {
 }
 
 void World::relight() {
+    refreshLights = true;
     for (size_t i=0;i<chunks->volume;++i)
         if (auto c = chunks->chunks[i]; c && c->ready) c->invalidateLight();
 }
@@ -101,7 +111,7 @@ void World::processLights(glm::vec3 position) {
     int limit = std::min<int>(48-chunkGenerator->pendingLights.load(),int(candidates.size()));
     if (limit>0) {
         std::partial_sort(candidates.begin(),candidates.begin()+limit,candidates.end());
-        for (int i=0;i<limit && elapsed(start)<cpuBudget;++i)
+        for (int i=0;i<limit && (i==0 || elapsed(start)<cpuBudget);++i)
             chunkGenerator->requestLight(*candidates[i].second,settings);
     }
     stats.pending = chunkGenerator->pendingLights;
@@ -121,9 +131,15 @@ void World::draw()
 
     
     chunks->setCenter(camera->position.x, camera->position.y, camera->position.z);
+    refreshLights |= chunks->meshesDirty;
     chunks->_buildMeshes(&blockRenderer);
     chunks->loadVisible(&worldFiles);
-    processLights(camera->position);
+    if (refreshLights || stats.dirty || stats.pending) {
+        refreshLights = false;
+        processLights(camera->position);
+    } else {
+        stats.cpuMs = stats.uploadMs = 0;
+    }
 
     shader->use();
     shader->uniformFloat("u_sunBrightness",day.brightness);
@@ -138,8 +154,7 @@ void World::draw()
     shader->uniformInt("u_light", 2);
     shader->uniformMatrix("projview", camera->getProjection()*camera->getView());
     mat4 model(1.0f);
-    // player->onRender();
-    for (size_t i = 0; i < chunks->volume; i++){
+    for (auto [distance,i] : drawOrder) {
         Chunk* chunk = chunks->chunks[i];
         if (chunk == nullptr)
             continue;
@@ -150,6 +165,13 @@ void World::draw()
         //Отсечение невидимых чанков
         glm::vec3 chunkMin = glm::vec3(chunk->x * CHUNK_W, chunk->y * CHUNK_H, chunk->z * CHUNK_D);
         glm::vec3 chunkMax = chunkMin + glm::vec3(CHUNK_W, CHUNK_H, CHUNK_D);
+        // Skip whole meshes whose normals all face away from the camera.
+        // This rejects the outside walls of the streamed volume underground.
+        const auto eye = camera->position;
+        unsigned facing = (eye.y>chunkMin.y) | ((eye.y<chunkMax.y)<<1)
+                        | ((eye.x>chunkMin.x)<<2) | ((eye.x<chunkMax.x)<<3)
+                        | ((eye.z>chunkMin.z)<<4) | ((eye.z<chunkMax.z)<<5);
+        if (!(chunk->faceMask & facing)) continue;
         if (!camera->frustum.isAABBVisible(chunkMin, chunkMax)) {
             continue;
         }
@@ -162,6 +184,7 @@ void World::draw()
         }
         if (upload) {
             auto start = Timer::now();
+            if (!chunk->lightTexture.allocated()) ++stats.textures;
             chunk->lightTexture.bind(*chunk->light,true);
             stats.uploadMs += elapsed(start);
             chunk->lightDirty = false;
@@ -193,6 +216,7 @@ void World::save(){
 
 
 void World::reRenderChunks(){
+    refreshLights = chunks->meshesDirty = true;
     chunks->_buildMeshes(&blockRenderer);
 }
 

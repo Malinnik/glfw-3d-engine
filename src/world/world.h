@@ -53,6 +53,8 @@ class World{
         const float Gravity = 32;
     
     private:
+        std::vector<std::pair<int,size_t>> drawOrder;
+        bool refreshLights = true;
         void processLights(glm::vec3 position);
         std::vector<std::pair<float,Chunk*>> candidates;
         std::unique_ptr<Chunks> chunks;

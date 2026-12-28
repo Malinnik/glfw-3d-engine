@@ -17,6 +17,7 @@ class Chunk{
         unsigned int blocksIds[CHUNK_BLOCKS];
         std::unique_ptr<LightVolume> light;
         LightTexture lightTexture;
+        uint8_t faceMask = 0;
         bool lightDirty = true;
         bool lightingReady = false;
         // Replacing the ticket cancels outstanding jobs, including on eviction.

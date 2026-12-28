@@ -1,3 +1,4 @@
+#include <glad/glad.h>
 #include "BlockRenderer.h"
 #include "graphics/mesh.h"
 #include "blocks/block.h"
@@ -43,8 +44,26 @@ std::tuple<float, float, float, float> BlockRenderer::calculateUV(resources::Res
     return std::tuple<float, float, float, float>(u1, v1, u2, v2);
 }
 
+// All quads share the same two triangles. Reuse their two common
+// corners so the vertex shader samples the light volume only four times.
+BlockRenderer::BlockRenderer() {
+    std::vector<unsigned> indices;
+    indices.reserve(CHUNK_BLOCKS*36);
+    for (unsigned i=0;i<CHUNK_BLOCKS*24;i+=4)
+        indices.insert(indices.end(),{i,i+1,i+2,i,i+2,i+3});
+    glGenBuffers(1,&quadIndices);
+    glBindBuffer(GL_ARRAY_BUFFER,quadIndices);
+    glBufferData(GL_ARRAY_BUFFER,indices.size()*sizeof(unsigned),indices.data(),GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+}
+
+BlockRenderer::~BlockRenderer() {
+    glDeleteBuffers(1,&quadIndices);
+}
+
 Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOcclusion){
-	constexpr unsigned aoFactor = 1;
+	chunk->faceMask = 0;
+    constexpr unsigned aoFactor = 1;
 	size_t index = 0;
 	for (int y = 0; y < CHUNK_H; y++){
 		for (int z = 0; z < CHUNK_D; z++){
@@ -71,6 +90,7 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 				if (!IS_BLOCKED(x,y+1,z)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.up);
 					face = 0;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x+1,y+1,z)*aoFactor;
@@ -88,13 +108,12 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					VERTEX(index, x - 0.5f, y + 0.5f, z + 0.5f, u2,v2, c+b+f);
 					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+b+g);
 
-					VERTEX(index, x - 0.5f, y + 0.5f, z - 0.5f, u2,v1, c+d+e);
-					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+b+g);
 					VERTEX(index, x + 0.5f, y + 0.5f, z - 0.5f, u1,v1, a+d+h);
 				}
 				if (!IS_BLOCKED(x,y-1,z)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.down);
 					face = 1;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x+1,y-1,z)*aoFactor;
@@ -109,17 +128,16 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					}
 
 					VERTEX(index, x - 0.5f, y - 0.5f, z - 0.5f, u1,v1, c+d+e);
-					VERTEX(index, x + 0.5f, y - 0.5f, z + 0.5f, u2,v2, a+b+g);
-					VERTEX(index, x - 0.5f, y - 0.5f, z + 0.5f, u1,v2, c+b+f);
-
-					VERTEX(index, x - 0.5f, y - 0.5f, z - 0.5f, u1,v1, c+d+e);
 					VERTEX(index, x + 0.5f, y - 0.5f, z - 0.5f, u2,v1, a+d+h);
 					VERTEX(index, x + 0.5f, y - 0.5f, z + 0.5f, u2,v2, a+b+g);
+
+					VERTEX(index, x - 0.5f, y - 0.5f, z + 0.5f, u1,v2, c+b+f);
 				}
 
 				if (!IS_BLOCKED(x+1,y,z)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.right);
 					face = 2;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x+1,y+1,z)*aoFactor;
@@ -137,13 +155,12 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					VERTEX(index, x + 0.5f, y + 0.5f, z - 0.5f, u2,v2, d+a+h);
 					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+b+g);
 
-					VERTEX(index, x + 0.5f, y - 0.5f, z - 0.5f, u2,v1, c+d+e);
-					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+b+g);
 					VERTEX(index, x + 0.5f, y - 0.5f, z + 0.5f, u1,v1, b+c+f);
 				}
 				if (!IS_BLOCKED(x-1,y,z)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.left);
 					face = 3;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x-1,y+1,z)*aoFactor;
@@ -158,17 +175,16 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					}
 
 					VERTEX(index, x - 0.5f, y - 0.5f, z - 0.5f, u1,v1, c+d+e);
-					VERTEX(index, x - 0.5f, y + 0.5f, z + 0.5f, u2,v2, a+b+g);
-					VERTEX(index, x - 0.5f, y + 0.5f, z - 0.5f, u1,v2, d+a+h);
-
-					VERTEX(index, x - 0.5f, y - 0.5f, z - 0.5f, u1,v1, c+d+e);
 					VERTEX(index, x - 0.5f, y - 0.5f, z + 0.5f, u2,v1, b+c+f);
 					VERTEX(index, x - 0.5f, y + 0.5f, z + 0.5f, u2,v2, a+b+g);
+
+					VERTEX(index, x - 0.5f, y + 0.5f, z - 0.5f, u1,v2, d+a+h);
 				}
 
 				if (!IS_BLOCKED(x,y,z+1)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.front);
 					face = 4;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x,  y+1,z+1)*aoFactor;
@@ -183,16 +199,15 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					}
 
 					VERTEX(index, x - 0.5f, y - 0.5f, z + 0.5f, u1,v1, c+d+e);
-					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u2,v2, a+b+g);
-					VERTEX(index, x - 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+d+h);
-
-					VERTEX(index, x - 0.5f, y - 0.5f, z + 0.5f, u1,v1, c+d+e);
 					VERTEX(index, x + 0.5f, y - 0.5f, z + 0.5f, u2,v1, b+c+f);
 					VERTEX(index, x + 0.5f, y + 0.5f, z + 0.5f, u2,v2, a+b+g);
+
+					VERTEX(index, x - 0.5f, y + 0.5f, z + 0.5f, u1,v2, a+d+h);
 				}
 				if (!IS_BLOCKED(x,y,z-1)){
 					std::tie(u1, v1, u2, v2) = calculateUV(block->textures.back);
 					face = 5;
+                    chunk->faceMask |= 1u << face;
 
 					if (ambientOcclusion){
 						a = IS_BLOCKED(x,  y+1,z-1)*aoFactor;
@@ -210,12 +225,10 @@ Mesh* BlockRenderer::render(Chunk* chunk, const Chunk** chunks, bool ambientOccl
 					VERTEX(index, x - 0.5f, y + 0.5f, z - 0.5f, u2,v2, a+d+h);
 					VERTEX(index, x + 0.5f, y + 0.5f, z - 0.5f, u1,v2, a+b+g);
 
-					VERTEX(index, x - 0.5f, y - 0.5f, z - 0.5f, u2,v1, c+d+e);
-					VERTEX(index, x + 0.5f, y + 0.5f, z - 0.5f, u1,v2, a+b+g);
 					VERTEX(index, x + 0.5f, y - 0.5f, z - 0.5f, u1,v1, b+c+f);
 				}
 			}
 		}
 	}
-	return index ? new Mesh(buffer.data(), index) : nullptr;
+	return index ? new Mesh(buffer.data(), index, quadIndices) : nullptr;
 }

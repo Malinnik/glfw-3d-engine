@@ -63,3 +63,18 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ${ENGINE_DEPENDENCIES})
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 
 copy_assets_for_target(${PROJECT_NAME})
+
+# Opt-in regression checks. The CPU suite needs no OpenGL context.
+add_executable(lighting_tests EXCLUDE_FROM_ALL
+    tests/lighting_tests.cpp
+    src/blocks/block.cpp src/blocks/blocks.cpp src/blocks/BlockTextures.cpp
+    src/engine/resources/resource.cpp src/engine/resources/ResourceLocation.cpp
+    src/engine/resources/TextureResource.cpp src/files/WorldFiles.cpp
+    src/world/generation.cpp src/world/lighting/HeightMap.cpp src/world/lighting/LightEngine.cpp)
+list(REMOVE_ITEM CORE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+add_executable(lighting_benchmark EXCLUDE_FROM_ALL tests/lighting_benchmark.cpp ${CORE_SRC})
+foreach(test_target lighting_tests lighting_benchmark)
+    target_include_directories(${test_target} PRIVATE src)
+    target_link_libraries(${test_target} PRIVATE ${ENGINE_DEPENDENCIES})
+endforeach()
+copy_assets_for_target(lighting_benchmark)

@@ -20,6 +20,8 @@ class Chunks {
         Mesh **meshes;
         Mesh **meshesSecond;
         size_t volume;
+        bool meshesDirty = true;
+        bool slotsAvailable = true;
         std::function<void(Chunk&)> onEdit;
 
         ChunkGenerator* generator = nullptr;

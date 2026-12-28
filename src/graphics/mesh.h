@@ -11,7 +11,7 @@ class Mesh{
 
     public:
         Mesh(const float* buffer, size_t vertices, const int* attrs);
-        Mesh(const unsigned int* packed, size_t count);
+        Mesh(const unsigned int* packed, size_t count, unsigned indices);
         ~Mesh();
 
         void reload(const float* buffer, size_t vertices);
