@@ -19,6 +19,7 @@ namespace blocks
             )
         );
 
+        AIR_BLOCK->lighting.absorption = 0;
         DIRT_BLOCK = registerBlock(
             new Block(
                 add("dirt_block"),
@@ -55,6 +56,7 @@ namespace blocks
                 BlockTextures(resources::addTexture("./assets/images/water.png"))
             )
         );
+        WATER_BLOCK->lighting.absorption = 2;
     }
 
 }
